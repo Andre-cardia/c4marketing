@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import { businessDate, CONDITIONS_REVISION, type CommercialConditions } from '../lib/commercialConditions';
 import { ContractSigning } from '../components/proposals/ContractSigning';
 import React, { useEffect, useState, useMemo } from 'react';
@@ -156,7 +157,9 @@ const mapAcceptanceToReviewSummary = (acceptance: Acceptance): FinancialReviewAc
 
 const Proposals: React.FC = () => {
     const navigate = useNavigate();
-    const { userRole, loading: roleLoading } = useUserRole();
+    const { userRole } = useUserRole();
+    const canCreate = canAccess(userRole, '/proposals/new');
+    const canPreview = canAccess(userRole, '/client/preview/:acceptanceId');
     const canManageFinancialReview = userRole === 'gestor' || userRole === 'admin';
 
     const [signing, setSigning] = useState<Proposal | null>(null);
@@ -173,17 +176,8 @@ const Proposals: React.FC = () => {
     const [sortProposals, setSortProposals] = useState<SortConfigProposal>({ key: 'created_at', direction: 'desc' });
     const [sortAcceptances, setSortAcceptances] = useState<SortConfigAcceptance>({ key: 'timestamp', direction: 'desc' });
 
-    // Access control - redirect if not gestor or comercial
     useEffect(() => {
-        if (!roleLoading && userRole !== 'gestor' && userRole !== 'comercial' && userRole !== 'admin') {
-            navigate('/dashboard');
-        }
-    }, [userRole, roleLoading, navigate]);
-
-    useEffect(() => {
-        if (userRole === 'gestor' || userRole === 'comercial' || userRole === 'admin') {
-            fetchData();
-        }
+        fetchData();
     }, [userRole]);
 
     const fetchData = async () => {
@@ -746,13 +740,15 @@ const Proposals: React.FC = () => {
                             className="pl-10 pr-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:border-brand-coral outline-none transition-all w-64 text-neutral-600 dark:text-neutral-300 placeholder:text-neutral-400"
                         />
                     </div>
-                    <button
-                        onClick={() => navigate('/proposals/new')}
-                        className="bg-transparent border-2 border-brand-coral text-brand-coral hover:bg-brand-coral hover:text-white px-6 py-2 rounded-xl font-bold transition-all shadow-lg shadow-brand-coral/10 flex items-center gap-2"
-                    >
-                        <Plus size={20} />
-                        <span className="hidden sm:inline">Nova Proposta</span>
-                    </button>
+                    {canCreate && (
+                        <button
+                            onClick={() => navigate('/proposals/new')}
+                            className="bg-transparent border-2 border-brand-coral text-brand-coral hover:bg-brand-coral hover:text-white px-6 py-2 rounded-xl font-bold transition-all shadow-lg shadow-brand-coral/10 flex items-center gap-2"
+                        >
+                            <Plus size={20} />
+                            <span className="hidden sm:inline">Nova Proposta</span>
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -761,14 +757,16 @@ const Proposals: React.FC = () => {
                     <div className="p-8 text-center text-neutral-400">Carregando propostas...</div>
                 ) : proposals.length === 0 ? (
                     <div className="p-12 text-center text-neutral-400">
-                        <Plus className="w-12 h-12 mb-4 mx-auto opacity-20" />
+                        {canCreate && <Plus className="w-12 h-12 mb-4 mx-auto opacity-20" />}
                         <p className="mb-4">Nenhuma proposta criada ainda.</p>
-                        <button
-                            onClick={() => navigate('/proposals/new')}
-                            className="text-brand-coral font-bold hover:underline"
-                        >
-                            Criar minha primeira proposta
-                        </button>
+                        {canCreate && (
+                            <button
+                                onClick={() => navigate('/proposals/new')}
+                                className="text-brand-coral font-bold hover:underline"
+                            >
+                                Criar minha primeira proposta
+                            </button>
+                        )}
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
@@ -1001,16 +999,18 @@ const Proposals: React.FC = () => {
                                                     <FileText className="w-4 h-4" />
                                                     Contrato
                                                 </a>
-                                                <a
-                                                    href={`/client/preview/${acc.id}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-2 text-xs font-bold text-neutral-500 dark:text-neutral-300 hover:text-brand-coral hover:bg-neutral-50 dark:hover:bg-neutral-800 px-3 py-1.5 rounded-lg transition-colors border border-neutral-200 dark:border-neutral-700 hover:border-brand-coral"
-                                                    title="Visualizar como Cliente"
-                                                >
-                                                    <ExternalLink className="w-4 h-4" />
-                                                    Cliente
-                                                </a>
+                                                {canPreview && (
+                                                    <a
+                                                        href={`/client/preview/${acc.id}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-2 text-xs font-bold text-neutral-500 dark:text-neutral-300 hover:text-brand-coral hover:bg-neutral-50 dark:hover:bg-neutral-800 px-3 py-1.5 rounded-lg transition-colors border border-neutral-200 dark:border-neutral-700 hover:border-brand-coral"
+                                                        title="Visualizar como Cliente"
+                                                    >
+                                                        <ExternalLink className="w-4 h-4" />
+                                                        Cliente
+                                                    </a>
+                                                )}
                                             </div>
                                         </td>
                                         <td className="p-5 min-w-[240px]">

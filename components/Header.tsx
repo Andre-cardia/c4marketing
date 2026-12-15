@@ -36,6 +36,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         <div className="flex items-center gap-4">
           {/* Mobile Menu Button */}
           <button
+            aria-label="Abrir menu"
             onClick={onMenuClick}
             className="lg:hidden p-2 -ml-2 text-slate-500 dark:text-neutral-400 hover:text-brand-coral transition-colors"
           >

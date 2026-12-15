@@ -1,3 +1,5 @@
+import { useUserRole } from '../lib/UserRoleContext';
+import { homeFor } from '../lib/navigation';
 import React, { useState, useEffect } from 'react';
 import { supabase, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
@@ -13,16 +15,16 @@ const Home: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
+  const { userRole, loading: checkingAccess, accessError } = useUserRole();
+  const loginError = error || (mode === 'login' && !successMessage ? accessError : null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
       setError(`ERRO DE CONFIGURAÇÃO: ${supabaseConfigError || 'As variáveis de ambiente do Supabase (URL/KEY) não foram carregadas.'} O sistema não pode se conectar ao banco de dados.`);
-    } else {
-      checkUser();
+      return;
     }
-  }, []);
+    if (checkingAccess || mode !== 'login' || successMessage) return;
 
-  const checkUser = async () => {
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const hasRecoveryInHash =
       window.location.hash.includes('type=recovery') ||
@@ -37,27 +39,13 @@ const Home: React.FC = () => {
       return;
     }
 
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return;
-
-    // If browser has stale auth state, clear it instead of redirecting in loop.
-    const firstUserCheck = await supabase.auth.getUser();
-    if (firstUserCheck.error || !firstUserCheck.data?.user) {
-      const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-      if (refreshError || !refreshed.session) {
-        await supabase.auth.signOut();
-        return;
-      }
-
-      const secondUserCheck = await supabase.auth.getUser();
-      if (secondUserCheck.error || !secondUserCheck.data?.user) {
-        await supabase.auth.signOut();
-        return;
-      }
+    if (accessError) {
+      setError(accessError);
+      void supabase.auth.signOut({ scope: 'local' }).catch(() => null);
+      return;
     }
-
-    navigate('/dashboard');
-  };
+    if (userRole) navigate(homeFor(userRole), { replace: true });
+  }, [checkingAccess, accessError, userRole, mode, successMessage, navigate]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,26 +63,10 @@ const Home: React.FC = () => {
         });
         if (error) throw error;
 
-        let activeSession = data.session;
-        const firstUserCheck = await supabase.auth.getUser();
-        if (firstUserCheck.error || !firstUserCheck.data?.user) {
-          const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-          if (refreshError || !refreshed.session) {
-            throw new Error('Não foi possível validar sua sessão. Faça login novamente.');
-          }
-          activeSession = refreshed.session;
-
-          const secondUserCheck = await supabase.auth.getUser();
-          if (secondUserCheck.error || !secondUserCheck.data?.user) {
-            throw new Error('Não foi possível validar sua sessão. Faça login novamente.');
-          }
-        }
-
-        if (!activeSession) {
+        // O evento SIGNED_IN aciona a validação do perfil antes de abrir a tela inicial.
+        if (!data.session) {
           throw new Error('Não foi possível iniciar sua sessão. Faça login novamente.');
         }
-
-        navigate('/dashboard');
       } else {
         // Register Mode (First Access)
         if (password !== confirmPassword) {
@@ -260,10 +232,10 @@ const Home: React.FC = () => {
             </div>
 
             {/* Error */}
-            {error && (
+            {loginError && (
               <div className="bg-red-500/10 text-red-400 px-4 py-3 rounded-xl text-sm mb-5 border border-red-500/20 flex items-start gap-2">
                 <span className="font-bold text-red-400 shrink-0">✕</span>
-                <span>{error}</span>
+                <span>{loginError}</span>
               </div>
             )}
 
@@ -344,7 +316,7 @@ const Home: React.FC = () => {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (mode === 'login' && checkingAccess)}
                 className="w-full relative bg-white/[0.04] backdrop-blur-md border border-white/[0.12] text-white py-4 rounded-xl font-bold transition-all hover:bg-white/[0.08] hover:border-brand-coral/30 hover:-translate-y-0.5 flex items-center justify-center gap-3 group mt-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 overflow-hidden"
               >
                 {/* Button shimmer effect */}

@@ -455,7 +455,7 @@ const CommercialChatbot: React.FC<{
 
 const CommercialDashboard: React.FC = () => {
     const navigate = useNavigate();
-    const { userRole, loading: roleLoading } = useUserRole();
+    const { loading: roleLoading } = useUserRole();
 
     const currentYear = new Date().getFullYear();
     const [selectedYear, setSelectedYear] = useState(currentYear);
@@ -464,12 +464,6 @@ const CommercialDashboard: React.FC = () => {
     const [loading, setLoading] = useState(true);
 
     const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
-
-    useEffect(() => {
-        if (!roleLoading && userRole !== 'gestor' && userRole !== 'comercial' && userRole !== 'admin') {
-            navigate('/dashboard');
-        }
-    }, [userRole, roleLoading, navigate]);
 
     useEffect(() => {
         loadData();

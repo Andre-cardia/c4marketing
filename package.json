@@ -17,7 +17,8 @@
     "check:brain:stability-streak": "node scripts/check_brain_memory_stability_streak.js",
     "check:proposal:pricing": "node scripts/check_proposal_pricing.mjs",
     "check:contract:terms": "node scripts/check_contract_terms.mjs",
-    "check:finance:dashboard-rules": "node scripts/check_financial_dashboard_rules.js"
+    "check:finance:dashboard-rules": "node scripts/check_financial_dashboard_rules.js",
+    "check:navigation": "node scripts/check_navigation.mjs"
   },
   "dependencies": {
     "@calcom/embed-react": "^1.5.3",
@@ -47,6 +48,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "playwright": "^1.63.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
   }

@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -569,7 +570,7 @@ const CRMChat: React.FC = () => {
     }
   };
 
-  if (!roleLoading && !['admin', 'gestor', 'comercial'].includes(userRole || '')) {
+  if (!roleLoading && !canAccess(userRole, '/crm-chat')) {
     return (
       <div className="flex min-h-[420px] items-center justify-center rounded-c4 border border-slate-200 bg-white text-slate-500 dark:border-neutral-800 dark:bg-black/30 dark:text-neutral-400">
         <p>Acesso restrito a administradores, gestores e comercial.</p>

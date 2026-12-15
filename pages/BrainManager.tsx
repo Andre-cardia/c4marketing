@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import React, { useState, useEffect, useRef } from 'react';
 import {
     MessageSquare, Plus, FileText, Upload, Send, Bot, User,
@@ -194,7 +195,7 @@ export default function BrainManager() {
         }
     };
 
-    if (userRole !== 'gestor') {
+    if (!canAccess(userRole, '/brain')) {
         return (
             <div className="flex items-center justify-center min-h-[400px] text-neutral-500">
                 <p>Acesso restrito a gestores.</p>

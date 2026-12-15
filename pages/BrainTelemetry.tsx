@@ -1,5 +1,5 @@
+import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useUserRole } from '../lib/UserRoleContext';
 import {
     Activity, CheckCircle2, AlertCircle, Clock, Timer, Zap,
@@ -238,7 +238,6 @@ const CustomBarTooltip = ({ active, payload, label }: any) => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const BrainTelemetry: React.FC = () => {
-    const navigate = useNavigate();
     const { userRole, loading: roleLoading } = useUserRole();
 
     const [days, setDays] = useState<Period>(7);
@@ -307,19 +306,13 @@ const BrainTelemetry: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        if (!roleLoading && userRole !== 'gestor') {
-            navigate('/dashboard');
-        }
-    }, [userRole, roleLoading, navigate]);
-
-    useEffect(() => {
-        if (userRole === 'gestor') {
+        if (canAccess(userRole, '/brain-telemetry')) {
             fetchData(days);
         }
     }, [days, userRole, fetchData]);
 
     useEffect(() => {
-        if (userRole === 'gestor') {
+        if (canAccess(userRole, '/brain-telemetry')) {
             fetchTaskData(taskDays);
         }
     }, [taskDays, userRole, fetchTaskData]);

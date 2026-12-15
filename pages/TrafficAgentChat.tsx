@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Loader2, MessageSquare, Plus, Send, Trash2, User } from 'lucide-react';
 import {
@@ -240,7 +241,7 @@ export default function TrafficAgentChat() {
         }
     };
 
-    if (!roleLoading && userRole !== 'gestor') {
+    if (!roleLoading && !canAccess(userRole, '/traffic-agent')) {
         return (
             <div className="flex items-center justify-center min-h-[400px] text-neutral-500">
                 <p>Acesso restrito a gestores.</p>

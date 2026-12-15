@@ -205,7 +205,7 @@ const Projects: React.FC = () => {
             case 'ecommerce': return `/projects/${projectId}/ecommerce`;
             case 'consulting': return `/projects/${projectId}/consulting`;
             case 'ai_agents': return `/projects/${projectId}/ai-agents`;
-            default: return `/projects/${projectId}`;
+            default: return null;
         }
     };
 
@@ -393,11 +393,20 @@ const Projects: React.FC = () => {
                                             <div className="flex flex-wrap gap-2">
                                                 {project.services && project.services.length > 0 ? (
                                                     project.services.map((service: any, index: number) => {
-                                                        const serviceId = typeof service === 'string' ? service : service.id;
+                                                        const serviceId = typeof service === 'string' ? service : service?.id;
+                                                        const route = getServiceRoute(serviceId, project.id);
+                                                        if (!route) {
+                                                            return (
+                                                                <span key={index} className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
+                                                                    {getServiceIcon(serviceId)}
+                                                                    {service?.name || serviceId || 'Serviço'}
+                                                                </span>
+                                                            );
+                                                        }
                                                         return (
                                                             <button
                                                                 key={index}
-                                                                onClick={() => navigate(getServiceRoute(serviceId, project.id))}
+                                                                onClick={() => navigate(route)}
                                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-c4 bg-slate-100 dark:bg-neutral-800 hover:bg-white dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-800 hover:border-brand-coral dark:hover:border-brand-coral transition-all text-xs font-medium group"
                                                                 title={getServiceLabel(serviceId)}
                                                             >

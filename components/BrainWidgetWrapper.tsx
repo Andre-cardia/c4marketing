@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import React, { useState } from 'react';
 import { useUserRole } from '../lib/UserRoleContext';
 import { BrainChat } from './BrainChat';
@@ -7,7 +8,7 @@ export const BrainWidgetWrapper: React.FC = () => {
     const [isBrainOpen, setIsBrainOpen] = useState(false);
 
     // Brain widget is restricted to managers only.
-    if (loading || userRole !== 'gestor') {
+    if (loading || !canAccess(userRole, '/brain')) {
         return null;
     }
 

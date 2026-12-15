@@ -1,3 +1,4 @@
+import { canAccess } from '../../lib/navigation';
 import { ClientContracts } from '../../components/proposals/ContractSigning';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -32,7 +33,7 @@ const ClientDashboard: React.FC = () => {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [timeUntilUpdate, setTimeUntilUpdate] = useState('24h');
 
-    const isPreviewMode = !!acceptanceId && (userRole === 'gestor' || userRole === 'admin');
+    const isPreviewMode = !!acceptanceId && canAccess(userRole, '/client/preview/:acceptanceId');
 
     useEffect(() => {
         const updateClock = () => {

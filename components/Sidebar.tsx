@@ -1,3 +1,4 @@
+import { canAccess, type ProtectedPath } from '../lib/navigation';
 import React, { useState } from 'react';
 import {
     LayoutDashboard,
@@ -50,80 +51,67 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
             label: 'Dashboard',
             icon: LayoutDashboard,
             path: '/dashboard',
-            roles: ['admin', 'gestor', 'operacional', 'comercial']
         },
         {
             label: 'Segundo Cérebro',
             icon: Brain,
             path: '/brain',
-            roles: ['gestor'],
             isIA: true
         },
         {
             label: 'Agente Tráfego',
             icon: Target,
             path: '/traffic-agent',
-            roles: ['gestor'],
             isIA: true
         },
         {
             label: 'Telemetria IA',
             icon: Activity,
             path: '/brain-telemetry',
-            roles: ['gestor'],
             isIA: true
         },
         {
             label: 'Propostas',
             icon: FileText,
             path: '/proposals',
-            roles: ['admin', 'gestor', 'comercial']
         },
         {
             label: 'CRM',
             icon: SquareKanban,
             path: '/crm',
-            roles: ['admin', 'gestor', 'comercial']
         },
         {
             label: 'Chat CRM',
             icon: MessageSquare,
             path: '/crm-chat',
-            roles: ['admin', 'gestor', 'comercial']
         },
         {
             label: 'Dashboard Fin.',
             icon: BarChart3,
             path: '/commercial-dashboard',
-            roles: ['admin', 'gestor', 'comercial']
         },
         {
             label: 'Projetos',
             icon: Briefcase,
             path: '/projects',
-            roles: ['admin', 'gestor', 'operacional']
         },
         {
             label: 'Agenda',
             icon: Calendar,
             path: '/meetings',
-            roles: ['admin', 'gestor', 'comercial', 'operacional']
         },
         {
             label: 'Usuários',
             icon: Users,
             path: '/users',
-            roles: ['gestor']
         },
-    ];
+    ] satisfies { label: string; icon: typeof Brain; path: ProtectedPath; isIA?: boolean }[];
 
-    const filteredItems = navItems.filter(item =>
-        !item.roles || item.roles.includes(userRole || '')
-    );
+    const filteredItems = navItems.filter(item => canAccess(userRole, item.path));
 
     const isActive = (path: string) => location.pathname === path;
     const isHoverExpanded = isCollapsed && isDesktopHovered;
-    const isVisuallyCollapsed = isCollapsed && !isDesktopHovered;
+    const isVisuallyCollapsed = isCollapsed && !isDesktopHovered && !isMobileOpen;
     const desktopSidebarWidthClass = isCollapsed ? 'w-20' : 'w-64';
 
     const getUserInitials = () => {
@@ -142,7 +130,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
             <div className={`flex flex-col justify-center transition-all duration-300 border-b border-neutral-100 dark:border-neutral-800 ${isVisuallyCollapsed ? 'h-16 items-center px-2' : 'h-24 items-center px-6'}`}>
                 <div className="flex flex-col items-center gap-0.5 overflow-hidden w-full">
                     <span className="font-montserrat font-extrabold text-neutral-900 dark:text-white text-lg tracking-tighter whitespace-nowrap">
-                        {isVisuallyCollapsed ? 'G4' : 'GRUPO C4'}
+                        {isVisuallyCollapsed ? 'C4' : 'GRUPO C4'}
                     </span>
                     {!isVisuallyCollapsed && (
                         <div className="scale-75 opacity-80">
@@ -157,6 +145,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
                 {filteredItems.map((item) => (
                     <button
                         key={item.path}
+                        aria-label={item.label}
                         onClick={() => {
                             navigate(item.path);
                             setIsMobileOpen(false);
@@ -168,7 +157,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
                             }`}
                         title={isVisuallyCollapsed ? item.label : ''}
                     >
-                        <item.icon size={20} className={`min-w-[20px] ${isActive(item.path) ? 'text-white' : (item as any).isIA ? 'text-brand-coral' : ''}`} />
+                        <item.icon size={20} className={`min-w-[20px] ${isActive(item.path) ? 'text-white' : item.isIA ? 'text-brand-coral' : ''}`} />
                         {!isVisuallyCollapsed && (
                             <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
                                 {item.label}
@@ -211,7 +200,11 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
             <div className="p-4 border-t border-neutral-100 dark:border-neutral-800">
                 <div className={`flex items-center gap-3 ${isVisuallyCollapsed ? 'justify-center' : 'justify-between'}`}>
                     <button
-                        onClick={() => navigate('/account')}
+                        aria-label="Minha Conta"
+                        onClick={() => {
+                            navigate('/account');
+                            setIsMobileOpen(false);
+                        }}
                         className={`flex items-center gap-3 p-1 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors group ${isVisuallyCollapsed ? '' : 'flex-1'}`}
                         title={isVisuallyCollapsed ? fullName || 'Minha Conta' : ''}
                     >
@@ -261,6 +254,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
 
             {/* Mobile Drawer */}
             <div
+                inert={!isMobileOpen}
                 className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] lg:hidden transition-opacity duration-300 ${isMobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
                 onClick={() => setIsMobileOpen(false)}
             >
@@ -270,6 +264,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, setIsMobileOpen }) => {
                 >
                     <div className="h-full relative">
                         <button
+                            aria-label="Fechar menu"
                             onClick={() => setIsMobileOpen(false)}
                             className="absolute right-[-48px] top-4 p-2 bg-white dark:bg-neutral-900 text-neutral-500 dark:text-white rounded-r-lg border-y border-r border-neutral-200 dark:border-neutral-800 shadow-xl"
                         >

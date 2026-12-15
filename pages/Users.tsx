@@ -1,7 +1,7 @@
+import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { createClient } from '@supabase/supabase-js';
-import { useNavigate } from 'react-router-dom';
 import NoticeModal from '../components/NoticeModal';
 import { Users as UsersIcon, Plus, Mail, Phone, Shield, Trash2, Edit, Bell, X } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
@@ -16,8 +16,7 @@ interface AppUser {
 }
 
 const Users: React.FC = () => {
-    const navigate = useNavigate();
-    const { userRole, loading: roleLoading, fullName, avatarUrl, email } = useUserRole();
+    const { userRole, fullName, avatarUrl, email } = useUserRole();
 
     // Shared State for Theme
 
@@ -39,15 +38,8 @@ const Users: React.FC = () => {
     // Notice State
     const [showNoticeModal, setShowNoticeModal] = useState(false);
 
-    // Access control - redirect if not gestor
     useEffect(() => {
-        if (!roleLoading && userRole !== 'gestor') {
-            navigate('/dashboard');
-        }
-    }, [userRole, roleLoading, navigate]);
-
-    useEffect(() => {
-        if (userRole === 'gestor') {
+        if (canAccess(userRole, '/users')) {
             fetchUsers();
         }
     }, [userRole]);

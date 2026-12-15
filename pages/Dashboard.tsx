@@ -1,3 +1,4 @@
+import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState, useMemo } from 'react';
 import NoticeCard from '../components/NoticeCard';
 import TaskModal from '../components/projects/TaskModal';
@@ -89,6 +90,7 @@ const Dashboard: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { userRole, fullName, email, avatarUrl, loading: roleLoading } = useUserRole();
+    const canViewProjects = canAccess(userRole, '/projects');
 
     const [totalUsers, setTotalUsers] = useState<number>(0);
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
@@ -649,7 +651,9 @@ const Dashboard: React.FC = () => {
                                     <LayoutDashboard className="w-5 h-5 text-brand-coral" />
                                     Acompanhamento de Tarefas
                                 </h3>
-                                <button onClick={() => navigate('/projects')} className="text-xs text-brand-coral font-bold hover:underline">Ver Todos os Projetos</button>
+                                {canViewProjects && (
+                                    <button onClick={() => navigate('/projects')} className="text-xs text-brand-coral font-bold hover:underline">Ver Todos os Projetos</button>
+                                )}
                             </div>
 
                             {acceptances.filter(a => a.status === 'Ativo').length === 0 ? (
@@ -662,7 +666,7 @@ const Dashboard: React.FC = () => {
                                                 <th className="py-3 pl-2">Cliente</th>
                                                 <th className="py-3">Tarefas Ativas</th>
                                                 <th className="py-3">Alerta de Prazo</th>
-                                                <th className="py-3 text-right pr-2">Ação</th>
+                                                {canViewProjects && <th className="py-3 text-right pr-2">Ação</th>}
                                             </tr>
                                         </thead>
                                         <tbody className="text-sm">
@@ -740,15 +744,17 @@ const Dashboard: React.FC = () => {
                                                                     </span>
                                                                 </div>
                                                             </td>
-                                                            <td className="py-4 text-right pr-2">
-                                                                <button
-                                                                    onClick={() => navigate(`/projects?kanban=${project.id}`)}
-                                                                    className="p-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-c4 text-neutral-500 transition-colors group"
-                                                                    title="Ver Kanban"
-                                                                >
-                                                                    <LayoutDashboard size={16} className="text-brand-coral group-hover:scale-110 transition-transform" />
-                                                                </button>
-                                                            </td>
+                                                            {canViewProjects && (
+                                                                <td className="py-4 text-right pr-2">
+                                                                    <button
+                                                                        onClick={() => navigate(`/projects?kanban=${project.id}`)}
+                                                                        className="p-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-c4 text-neutral-500 transition-colors group"
+                                                                        title="Ver Kanban"
+                                                                    >
+                                                                        <LayoutDashboard size={16} className="text-brand-coral group-hover:scale-110 transition-transform" />
+                                                                    </button>
+                                                                </td>
+                                                            )}
                                                         </tr>
                                                     );
                                                 })}
@@ -809,7 +815,7 @@ const Dashboard: React.FC = () => {
                                     <Calendar className="w-5 h-5 text-brand-coral" />
                                     Agenda (7 dias)
                                 </h3>
-                                <button onClick={() => navigate('/agenda')} className="text-xs text-brand-coral font-bold hover:underline">Ver Agenda Completa</button>
+                                <button onClick={() => navigate('/meetings')} className="text-xs text-brand-coral font-bold hover:underline">Ver Agenda Completa</button>
                             </div>
 
                             {upcomingBookings.length === 0 ? (

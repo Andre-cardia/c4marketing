@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import type { ProtectedPath } from './lib/navigation';
 import ProtectedRoute from './components/ProtectedRoute';
 import { UserRoleProvider } from './lib/UserRoleContext';
 import { ThemeProvider } from './lib/ThemeContext';
@@ -42,6 +43,33 @@ const BrainWidgetWrapper = lazy(async () => ({
   default: (await import('./components/BrainWidgetWrapper')).BrainWidgetWrapper,
 }));
 
+const protectedPages = {
+  '/dashboard': <DashboardLayout><Dashboard /></DashboardLayout>,
+  '/users': <DashboardLayout><Users /></DashboardLayout>,
+  '/proposals/new': <DashboardLayout><CreateProposal /></DashboardLayout>,
+  '/proposals': <DashboardLayout><Proposals /></DashboardLayout>,
+  '/crm': <DashboardLayout><CRM /></DashboardLayout>,
+  '/crm-chat': <DashboardLayout><CRMChat /></DashboardLayout>,
+  '/commercial-dashboard': <DashboardLayout><CommercialDashboard /></DashboardLayout>,
+  '/projects': <DashboardLayout><Projects /></DashboardLayout>,
+  '/projects/:id/traffic': <DashboardLayout><TrafficManagement /></DashboardLayout>,
+  '/projects/:id/traffic/strategy': <DashboardLayout><StrategyMeeting /></DashboardLayout>,
+  '/projects/:id/traffic/campaign/:campaignId/:stageId': <DashboardLayout><CampaignStage /></DashboardLayout>,
+  '/projects/:id/hosting': <DashboardLayout><Hosting /></DashboardLayout>,
+  '/projects/:id/lp': <DashboardLayout><LandingPage /></DashboardLayout>,
+  '/projects/:id/website': <DashboardLayout><Website /></DashboardLayout>,
+  '/projects/:id/ecommerce': <DashboardLayout><Ecommerce /></DashboardLayout>,
+  '/projects/:id/consulting': <DashboardLayout><Consulting /></DashboardLayout>,
+  '/projects/:id/ai-agents': <DashboardLayout><AIAgents /></DashboardLayout>,
+  '/meetings': <DashboardLayout><Meetings /></DashboardLayout>,
+  '/account': <DashboardLayout><Account /></DashboardLayout>,
+  '/brain': <DashboardLayout><BrainManager /></DashboardLayout>,
+  '/brain-telemetry': <DashboardLayout><BrainTelemetry /></DashboardLayout>,
+  '/traffic-agent': <DashboardLayout><TrafficAgentChat /></DashboardLayout>,
+  '/client/preview/:acceptanceId': <ClientDashboard />,
+  '/client': <ClientDashboard />,
+} satisfies Record<ProtectedPath, React.ReactElement>;
+
 function AppShellFallback() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-950 px-6 text-white">
@@ -75,30 +103,12 @@ const App: React.FC = () => {
                 <Route path="/external/access-guide/:id" element={<AccessGuideSurvey />} />
 
                 {/* Protected Routes (Authenticated) */}
-                <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional', 'comercial']}><DashboardLayout><Dashboard /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/users" element={<ProtectedRoute allowedRoles={['gestor']}><DashboardLayout><Users /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/proposals/new" element={<ProtectedRoute allowedRoles={['gestor']}><DashboardLayout><CreateProposal /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/proposals" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial']}><DashboardLayout><Proposals /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/crm" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial']}><DashboardLayout><CRM /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/crm-chat" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial']}><DashboardLayout><CRMChat /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/commercial-dashboard" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial']}><DashboardLayout><CommercialDashboard /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><Projects /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/traffic" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><TrafficManagement /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/traffic/strategy" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><StrategyMeeting /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/traffic/campaign/:campaignId/:stageId" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><CampaignStage /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/hosting" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><Hosting /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/lp" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><LandingPage /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/website" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><Website /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/ecommerce" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><Ecommerce /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/consulting" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><Consulting /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/projects/:id/ai-agents" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'operacional']}><DashboardLayout><AIAgents /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/meetings" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial', 'operacional']}><DashboardLayout><Meetings /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/account" element={<ProtectedRoute allowedRoles={['admin', 'gestor', 'comercial', 'operacional', 'leitor']}><DashboardLayout><Account /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/brain" element={<ProtectedRoute allowedRoles={['gestor']}><DashboardLayout><BrainManager /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/brain-telemetry" element={<ProtectedRoute allowedRoles={['gestor']}><DashboardLayout><BrainTelemetry /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/traffic-agent" element={<ProtectedRoute allowedRoles={['gestor']}><DashboardLayout><TrafficAgentChat /></DashboardLayout></ProtectedRoute>} />
-                <Route path="/client/preview/:acceptanceId" element={<ProtectedRoute allowedRoles={['admin', 'gestor']}><ClientDashboard /></ProtectedRoute>} />
-                <Route path="/client" element={<ProtectedRoute allowedRoles={['cliente']}><ClientDashboard /></ProtectedRoute>} />
+                <Route path="/agenda" element={<Navigate to="/meetings" replace />} />
+                {(Object.keys(protectedPages) as ProtectedPath[]).map(path => (
+                  <Route key={path} path={path} element={
+                    <ProtectedRoute path={path}>{protectedPages[path]}</ProtectedRoute>
+                  } />
+                ))}
               </Routes>
             </Suspense>
 

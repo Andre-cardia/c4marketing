@@ -1,105 +1,39 @@
-import React, { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import React, { useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useUserRole } from '../lib/UserRoleContext';
+import { canAccess, homeFor, type ProtectedPath } from '../lib/navigation';
 
 interface ProtectedRouteProps {
     children: React.ReactNode;
-    allowedRoles?: string[];
+    path: ProtectedPath;
 }
 
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-    const [session, setSession] = useState<any>(null);
-    const [loading, setLoading] = useState(true);
-    const [userRole, setUserRole] = useState<string | null>(null);
-    // React Router can reuse this guard when redirecting between protected pages.
-    const authorized = !!userRole && (!allowedRoles?.length || allowedRoles.includes(userRole));
-
-    useEffect(() => {
-        checkAuth();
-
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-            if (!session) {
-                setSession(null);
-                setUserRole(null);
-            }
-        });
-
-        return () => subscription.unsubscribe();
-    }, []);
-
-    const checkAuth = async () => {
-        const { data: { session } } = await supabase.auth.getSession();
-
-        if (!session) {
-            setLoading(false);
-            return;
-        }
-
-        // Verify if local session is still valid on Auth server.
-        let activeSession = session;
-        let { data: userData, error: userError } = await supabase.auth.getUser();
-        if (userError || !userData?.user) {
-            const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-            if (refreshError || !refreshed.session) {
-                await supabase.auth.signOut();
-                setSession(null);
-                setUserRole(null);
-                setLoading(false);
-                return;
-            }
-            activeSession = refreshed.session;
-            const secondCheck = await supabase.auth.getUser();
-            if (secondCheck.error || !secondCheck.data?.user) {
-                await supabase.auth.signOut();
-                setSession(null);
-                setUserRole(null);
-                setLoading(false);
-                return;
-            }
-        }
-
-        setSession(activeSession);
-
-        // Security Check: Is the user email in our allowed list?
-        try {
-            const { data: userRecord, error } = await supabase
-                .from('app_users')
-                .select('role')
-                .eq('email', activeSession.user.email)
-                .single();
-
-            if (error || !userRecord) {
-                console.warn('Access Denied: User not found in app_users table');
-                await supabase.auth.signOut();
-                alert('Acesso negado. Seu usuário não tem permissão para acessar este sistema.');
-                setSession(null);
-            } else {
-                setUserRole(userRecord.role);
-            }
-        } catch (err) {
-            console.error('Error verifying user:', err);
-            setSession(null);
-        } finally {
-            setLoading(false);
-        }
-    };
+const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, path }) => {
+    const { userRole, loading } = useUserRole();
+    const { state, key } = useLocation();
+    const [dismissed, setDismissed] = useState<string>();
 
     if (loading) {
         return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400">Carregando...</div>;
     }
 
-    if (!session) {
-        return <Navigate to="/" replace />; // Redirect to Home/Login
+    if (!userRole) return <Navigate to="/" replace />;
+
+    if (!canAccess(userRole, path)) {
+        return <Navigate to={homeFor(userRole)} replace state={{ accessDenied: true }} />;
     }
 
-    if (!authorized) {
-        if (userRole === 'cliente') {
-            return <Navigate to="/client" replace />;
-        }
-        return <Navigate to="/dashboard" replace />; // Redirect to Dashboard if logged in but unauthorized for specific page
-    }
-
-    return <>{children}</>;
+    return (
+        <>
+            {state?.accessDenied && dismissed !== key && (
+                <div role="status" className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex w-[90%] max-w-lg items-center gap-4 rounded-xl bg-neutral-900 p-4 text-sm text-white shadow-lg">
+                    Seu perfil não permite acessar a página solicitada. Você voltou à sua página inicial.
+                    <button className="font-bold underline" onClick={() => setDismissed(key)}>Fechar</button>
+                </div>
+            )}
+            {children}
+        </>
+    );
 };
 
 export default ProtectedRoute;

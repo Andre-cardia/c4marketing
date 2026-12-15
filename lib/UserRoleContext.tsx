@@ -1,27 +1,34 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
+import { isUserRole, type UserRole } from './navigation';
 
-type UserRole = 'admin' | 'leitor' | 'comercial' | 'gestor' | 'operacional' | 'cliente' | null;
-
-interface UserRoleContextType {
-    userRole: UserRole;
+interface Profile {
+    userRole: UserRole | null;
     fullName: string | null;
     avatarUrl: string | null;
     email: string | null;
     calComLink: string | null;
+}
+
+const emptyProfile: Profile = {
+    userRole: null, fullName: null, avatarUrl: null, email: null, calComLink: null,
+};
+
+interface UserRoleContextType extends Profile {
     loading: boolean;
+    accessError: string | null;
     refreshRole: () => Promise<void>;
 }
 
 const UserRoleContext = createContext<UserRoleContextType | undefined>(undefined);
 
 export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [userRole, setUserRole] = useState<UserRole>(null);
-    const [fullName, setFullName] = useState<string | null>(null);
-    const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-    const [calComLink, setCalComLink] = useState<string | null>(null);
-    const [email, setEmail] = useState<string | null>(null);
+    const [profile, setProfile] = useState<Profile>(emptyProfile);
     const [loading, setLoading] = useState(true);
+    const [accessError, setAccessError] = useState<string | null>(null);
+    const generation = useRef(0);
+    const identity = useRef<string | null>(null);
+    const refreshing = useRef(false);
 
     const logAccess = async (userId: string, userEmail: string) => {
         const THROTTLE_MINUTES = 15;
@@ -44,92 +51,101 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
     };
 
+    // A sessão e o perfil verificados são os mesmos para rotas, menu e ações.
     const fetchUserRole = async () => {
-        setLoading(true);
+        const request = ++generation.current;
+        const current = () => request === generation.current;
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user?.email) {
-                let activeSession = session;
-                const firstUserCheck = await supabase.auth.getUser();
-                if (firstUserCheck.error || !firstUserCheck.data?.user) {
-                    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-                    if (refreshError || !refreshed.session) {
-                        clearUserData();
-                        return;
-                    }
-                    activeSession = refreshed.session;
-                    const secondUserCheck = await supabase.auth.getUser();
-                    if (secondUserCheck.error || !secondUserCheck.data?.user) {
-                        clearUserData();
-                        return;
-                    }
-                }
-
-                setEmail(activeSession.user.email ?? null);
-                const { data } = await supabase
-                    .from('app_users')
-                    .select('role, full_name, avatar_url, cal_com_link')
-                    .eq('email', activeSession.user.email)
-                    .single();
-
-                if (data) {
-                    setUserRole(data.role as UserRole);
-                    setFullName(data.full_name);
-                    setAvatarUrl(data.avatar_url);
-                    setCalComLink(data.cal_com_link);
-
-                    // Log access
-                    if (activeSession.user.email) {
-                        logAccess(activeSession.user.id, activeSession.user.email);
-                    }
-                } else {
-                    setUserRole(null);
-                }
-            } else {
-                setUserRole(null);
-                setEmail(null);
-                setCalComLink(null);
+            if (!current()) return;
+            if (!session) {
+                identity.current = null;
+                setProfile(emptyProfile);
+                setAccessError(null);
+                return;
             }
-        } catch (error) {
-            console.error('Error fetching user role:', error);
-            setUserRole(null);
+
+            let result = await supabase.auth.getUser();
+            if (!current()) return;
+            if (result.error || !result.data.user) {
+                refreshing.current = true;
+                try {
+                    const { data, error } = await supabase.auth.refreshSession();
+                    if (!current()) return;
+                    if (error || !data.session) throw new Error('Sessão expirada');
+                    result = await supabase.auth.getUser();
+                } finally {
+                    refreshing.current = false;
+                }
+            }
+            if (!current()) return;
+            const user = result.data.user;
+            if (result.error || !user?.email || user.id !== session.user.id) {
+                throw new Error('Sessão inválida');
+            }
+
+            const { data, error } = await supabase.from('app_users')
+                .select('role, full_name, avatar_url, cal_com_link')
+                .eq('email', user.email)
+                .single();
+            if (!current()) return;
+            if (error && error.code !== 'PGRST116') throw error;
+            if (error || !isUserRole(data?.role)) {
+                setProfile(emptyProfile);
+                setAccessError('Sua conta não tem um perfil de acesso válido. Fale com a administração da C4.');
+                return;
+            }
+            identity.current = user.id;
+            setProfile({
+                userRole: data.role, fullName: data.full_name, avatarUrl: data.avatar_url,
+                email: user.email, calComLink: data.cal_com_link,
+            });
+            setAccessError(null);
+            void logAccess(user.id, user.email);
+        } catch {
+            if (current()) {
+                setProfile(emptyProfile);
+                setAccessError('Não foi possível validar o acesso. Faça login novamente.');
+            }
         } finally {
-            console.log('User role fetch complete');
-            setLoading(false);
+            if (current()) setLoading(false);
         }
     };
 
-    // Clear all user data when signed out
-    const clearUserData = () => {
-        setUserRole(null);
-        setFullName(null);
-        setAvatarUrl(null);
-        setCalComLink(null);
-        setEmail(null);
-    };
-
     useEffect(() => {
-        fetchUserRole();
-
-        // CRITICAL: Listen for auth state changes to update user data on login/logout
+        let timer: ReturnType<typeof setTimeout>;
+        void fetchUserRole();
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            console.log('[UserRoleContext] Auth state changed:', event);
-
             if (event === 'SIGNED_OUT') {
-                // Immediately clear all user data on logout
-                clearUserData();
+                clearTimeout(timer);
+                generation.current++;
+                identity.current = null;
+                setProfile(emptyProfile);
+                setAccessError(null);
                 setLoading(false);
-            } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-                // Fetch fresh user data on login or token refresh
-                fetchUserRole();
+            } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+                if (event === 'TOKEN_REFRESHED' && refreshing.current) return;
+                generation.current++;
+                if (session?.user.id !== identity.current) {
+                    setProfile(emptyProfile);
+                    setAccessError(null);
+                    setLoading(true);
+                }
+                // Aguarde a liberação do bloqueio de autenticação antes de consultar a sessão.
+                clearTimeout(timer);
+                timer = setTimeout(fetchUserRole, 0);
             }
         });
 
-        return () => subscription.unsubscribe();
+        return () => {
+            clearTimeout(timer);
+            generation.current++;
+            subscription.unsubscribe();
+        };
     }, []);
 
     return (
-        <UserRoleContext.Provider value={{ userRole, fullName, avatarUrl, email, calComLink, loading, refreshRole: fetchUserRole }}>
+        <UserRoleContext.Provider value={{ ...profile, loading, accessError, refreshRole: fetchUserRole }}>
             {children}
         </UserRoleContext.Provider>
     );
