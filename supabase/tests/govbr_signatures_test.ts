@@ -1,7 +1,7 @@
 // deno test --no-config --node-modules-dir=none --no-lock --allow-env=ICP_BRASIL_ROOTS_DER_BASE64 supabase/tests/govbr_signatures_test.ts
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { Certificate } from "npm:pkijs@3.3.3";
+import { Certificate } from "https://esm.sh/pkijs@3.3.3?target=es2022&deps=asn1js@3.0.6";
 import {
   govIntermediate,
   govIssuer,

@@ -1,7 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { fromBER } from 'npm:asn1js@3.0.6';
-import { Certificate, ContentInfo, SignedData } from 'npm:pkijs@3.3.3';
+// Use the same web ASN.1 classes as PKI.js. Its Node build keys the crypto
+// engine by process.pid, which is undefined in the hosted Edge runtime.
+import { fromBER } from 'https://esm.sh/asn1js@3.0.6?target=es2022';
+import { Certificate, ContentInfo, SignedData } from 'https://esm.sh/pkijs@3.3.3?target=es2022&deps=asn1js@3.0.6';
 import { govIntermediate, govIssuer, govRoot } from './govbr.ts';
 
 export const digest = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
