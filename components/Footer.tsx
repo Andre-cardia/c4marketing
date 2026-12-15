@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { C4_CONTRACT_COMPANY_CNPJ, C4_CONTRACT_COMPANY_NAME } from '../lib/contractTerms';
 
 interface FooterProps {
   isAccepted: boolean;
@@ -32,7 +33,7 @@ const Footer: React.FC<FooterProps> = ({ isAccepted }) => {
         </div>
 
         <div className="flex flex-col md:flex-row justify-between items-center pt-8 border-t border-slate-100 gap-4">
-          <p className="text-xs text-slate-400">© 2025 C4 Marketing - HAC Assessoria e Consultoria LTDA (CNPJ 24.043.876/0001-83)</p>
+          <p className="text-xs text-slate-400">{C4_CONTRACT_COMPANY_NAME} · CNPJ {C4_CONTRACT_COMPANY_CNPJ}</p>
           <div className="flex gap-6 text-xs text-slate-400">
             <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-brand-coral">Termos de Uso</a>
             <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-brand-coral">Privacidade</a>

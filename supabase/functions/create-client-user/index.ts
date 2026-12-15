@@ -1,14 +1,11 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
-
+// Only contract-signing may provision the client. No browser preflight or CORS.
 Deno.serve(async (req) => {
-    // Handle CORS preflight
-    if (req.method === 'OPTIONS') {
-        return new Response('ok', { headers: corsHeaders })
+    if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 })
+    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    if (!key || req.headers.get('authorization') !== 'Bearer ' + key) {
+        return new Response('Forbidden', { status: 403 })
     }
 
     try {
@@ -29,8 +26,8 @@ Deno.serve(async (req) => {
         const resolveRecoveryRedirectUrl = (): string => {
             const siteUrl = Deno.env.get('SITE_URL') || 'https://c4marketing.vercel.app'
             return siteUrl.includes('localhost')
-                ? 'https://c4marketing.vercel.app/recover-password'
-                : `${siteUrl}/recover-password`
+                ? 'https://c4marketing.vercel.app/update-password'
+                : `${siteUrl}/update-password`
         }
 
         const parseRateLimitSeconds = (message: string): number | null => {
@@ -53,54 +50,16 @@ Deno.serve(async (req) => {
             }
         }
 
-        // --- SELF-HEALING: Check for or create traffic_projects record ---
-        // Run this regardless of user existence to ensure data consistency
-        try {
-            const { data: latestAcceptance } = await supabaseAdmin
-                .from('acceptances')
-                .select('id, company_name, name')
-                .eq('email', normalizedEmail)
-                .order('created_at', { ascending: false })
-                .limit(1)
-                .single();
-
-            if (latestAcceptance) {
-                const { data: existingProject } = await supabaseAdmin
-                    .from('traffic_projects')
-                    .select('id')
-                    .eq('acceptance_id', latestAcceptance.id)
-                    .single();
-
-                if (!existingProject) {
-                    console.log(`Creating missing traffic_project for acceptance ${latestAcceptance.id}`);
-                    const { error: projError } = await supabaseAdmin
-                        .from('traffic_projects')
-                        .insert({
-                            acceptance_id: latestAcceptance.id,
-                            name: latestAcceptance.company_name || latestAcceptance.name || name,
-                            status: 'active'
-                        });
-
-                    if (projError) {
-                        console.error('Error creating traffic_project:', projError);
-                    } else {
-                        console.log('traffic_project created successfully.');
-                    }
-                }
-            }
-        } catch (projCheckErr) {
-            console.error('Error in self-healing project check:', projCheckErr);
-            // Continue execution, don't fail user creation
-        }
-        // ----------------------------------------------------------------
-
+        // submit_proposal_acceptance links the selected services to the exact
+        // acceptance in the database. An email may belong to several proposals.
         // 1. Check if user already exists in app_users
-        const { data: existingUser } = await supabaseAdmin
+        const { data: existingUser, error: lookupError } = await supabaseAdmin
             .from('app_users')
             .select('id, email, role')
             .eq('email', normalizedEmail)
-            .single()
+            .maybeSingle()
 
+        if (lookupError) throw lookupError
         if (existingUser) {
             // User already exists - just ensure role is 'cliente'
             if (existingUser.role !== 'cliente') {
@@ -109,7 +68,7 @@ Deno.serve(async (req) => {
                         status: 'existing',
                         message: 'User already exists with a different role. No changes made.',
                     }),
-                    { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                    { headers: { 'Content-Type': 'application/json' } }
                 )
             }
             const recovery = await sendRecoveryEmail()
@@ -126,7 +85,7 @@ Deno.serve(async (req) => {
                     }),
                     {
                         status: recovery.retryAfterSeconds ? 429 : 502,
-                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json' },
                     }
                 )
             }
@@ -137,7 +96,7 @@ Deno.serve(async (req) => {
                     email_sent: true,
                     message: 'Client user already exists. Recovery email resent.',
                 }),
-                { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                { headers: { 'Content-Type': 'application/json' } }
             )
         }
 
@@ -151,20 +110,26 @@ Deno.serve(async (req) => {
 
         if (authError) {
             // If user already exists in Auth but not in app_users, handle gracefully
-            if (authError.message?.includes('already been registered')) {
-                // Get the existing auth user
-                const { data: { users } } = await supabaseAdmin.auth.admin.listUsers()
-                const existingAuthUser = users?.find(u => u.email?.toLowerCase() === normalizedEmail)
+            if (authError.code === 'email_exists' || /already (?:been registered|registered|exists)/i.test(authError.message)) {
+                // Keep paginated lookup for accounts that predate the client profile.
+                let existingAuthUser: { id: string } | undefined
+                for (let page = 1; page <= 10; page++) {
+                    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 })
+                    if (error) throw error
+                    existingAuthUser = data.users.find(user => user.email?.toLowerCase() === normalizedEmail)
+                    if (existingAuthUser || data.users.length < 200) break
+                }
 
                 if (existingAuthUser) {
                     // Insert into app_users with the auth user's ID
-                    await supabaseAdmin.from('app_users').insert({
+                    const { error: profileError } = await supabaseAdmin.from('app_users').insert({
                         id: existingAuthUser.id,
                         email: normalizedEmail,
                         name: name || email.split('@')[0],
                         role: 'cliente',
                     })
 
+                    if (profileError) throw profileError
                     const recovery = await sendRecoveryEmail()
                     if (!recovery.ok) {
                         return new Response(
@@ -179,7 +144,7 @@ Deno.serve(async (req) => {
                             }),
                             {
                                 status: recovery.retryAfterSeconds ? 429 : 502,
-                                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                                headers: { 'Content-Type': 'application/json' },
                             }
                         )
                     }
@@ -190,7 +155,7 @@ Deno.serve(async (req) => {
                             email_sent: true,
                             message: 'Client profile created. Recovery email sent.',
                         }),
-                        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                        { headers: { 'Content-Type': 'application/json' } }
                     )
                 }
             }
@@ -205,10 +170,7 @@ Deno.serve(async (req) => {
             role: 'cliente',
         })
 
-        if (dbError) {
-            console.error('Error inserting app_user:', dbError)
-            // Don't fail entirely — auth user was created
-        }
+        if (dbError) throw dbError
 
         const recovery = await sendRecoveryEmail()
         if (!recovery.ok) {
@@ -224,7 +186,7 @@ Deno.serve(async (req) => {
                 }),
                 {
                     status: recovery.retryAfterSeconds ? 429 : 502,
-                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json' },
                 }
             )
         }
@@ -235,16 +197,16 @@ Deno.serve(async (req) => {
                 email_sent: true,
                 message: 'Client user created/verified. Recovery email sent.',
             }),
-            { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+            { headers: { 'Content-Type': 'application/json' } }
         )
 
     } catch (error) {
         console.error('Error in create-client-user:', error)
         return new Response(
-            JSON.stringify({ error: error.message }),
+            JSON.stringify({ error: error instanceof Error ? error.message : 'Erro ao criar a conta do cliente.' }),
             {
                 status: 400,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json' },
             }
         )
     }

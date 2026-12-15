@@ -111,7 +111,11 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({ config, selectedServic
             <div className={`mt-auto pt-4 border-t ${config.id === 'landing_page' ? 'border-white/10' : 'border-slate-100'}`}>
                 <span className="text-xs text-slate-400 block mb-1">{config.priceLabel}</span>
 
-                {config.priceType === 'hybrid' ? (
+                {selectedService?.complimentary ? (
+                    <strong>Cortesia, sem custo adicional</strong>
+                ) : selectedService?.introductoryRate ? (
+                    <a href="#pricing" className="font-bold underline">Ver mensalidades por período</a>
+                ) : config.priceType === 'hybrid' ? (
                     <div className="space-y-2 text-sm">
                         <div className="flex justify-between items-center">
                             <span className="text-slate-500">Mensalidade</span>

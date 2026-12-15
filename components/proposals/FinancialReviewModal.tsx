@@ -21,6 +21,8 @@ export interface FinancialReviewAcceptanceSummary {
     companyDisplayName: string;
     acceptedAt: string;
     billingStartDate?: string | null;
+    earliestBillingDate?: string;
+    signedSchedule?: string[];
     monthlyFee: number;
     nonRecurringTotal: number;
     financialReviewMode?: string | null;
@@ -120,7 +122,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
     useEffect(() => {
         if (!isOpen || !acceptance) return;
-        const fallbackBillingStart = acceptance.acceptedAt ? acceptance.acceptedAt.split('T')[0] : '';
+        const fallbackBillingStart = acceptance.earliestBillingDate ? '' : acceptance.acceptedAt ? acceptance.acceptedAt.split('T')[0] : '';
         setBillingStartDate(acceptance.billingStartDate || fallbackBillingStart);
     }, [acceptance, isOpen]);
 
@@ -159,6 +161,9 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         const hasNonRecurring = reviewedNonRecurringTotal > 0.01;
         const hasRecurringMonthly = reviewedMonthlyFee > 0.01;
 
+        if (hasRecurringMonthly && acceptance.earliestBillingDate && billingStartDate < acceptance.earliestBillingDate) {
+            return 'Confirme por escrito o calendário com o cliente. O início não pode ser anterior à última assinatura.';
+        }
         if (hasRecurringMonthly && !billingStartDate) {
             return 'Informe a data de inicio da cobranca recorrente.';
         }
@@ -260,16 +265,17 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 rounded-c4 shadow-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden">
+            <div role="dialog" aria-modal="true" aria-labelledby="financial-review-title" className="w-full max-w-4xl max-h-full overflow-y-auto overscroll-contain bg-white dark:bg-neutral-900 rounded-c4 shadow-2xl border border-neutral-200 dark:border-neutral-800">
                 <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950">
                     <div>
-                        <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Revisao Financeira</h2>
+                        <h2 id="financial-review-title" className="text-xl font-bold text-neutral-900 dark:text-white">Revisão financeira</h2>
                         <p className="text-sm text-neutral-500 dark:text-neutral-400">
                             Ajuste os valores do contrato, o inicio da recorrencia e o cronograma de cobranca.
                         </p>
                     </div>
                     <button
                         type="button"
+                        aria-label="Fechar revisão financeira"
                         onClick={onClose}
                         className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
                     >
@@ -330,6 +336,13 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         </div>
                     </div>
 
+                    {!!acceptance.signedSchedule?.length && <div className="p-4 rounded-xl border text-sm">
+                        <p className="font-bold mb-2">Vencimentos do contrato assinado</p>
+                        {acceptance.earliestBillingDate && !acceptance.billingStartDate &&
+                            <p className="font-bold">Calendário a reconfirmar com o cliente. Registre o novo acordo por escrito, sem mora retroativa.</p>}
+                        {acceptance.signedSchedule.map(line=><p key={line}>{line}</p>)}
+                        <p className="mt-2">A revisão financeira não altera o documento assinado.</p>
+                    </div>}
                     {reviewedMonthlyFee > 0.01 && (
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
@@ -342,6 +355,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                 <div className="w-full md:w-64">
                                     <input
                                         type="date"
+                                        min={acceptance.earliestBillingDate}
                                         value={billingStartDate}
                                         onChange={(event) => setBillingStartDate(event.target.value)}
                                         className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"

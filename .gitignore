@@ -31,3 +31,7 @@ assets/C4*.pdf
 
 # Claude/Antigravity internal files
 .claude
+
+# Propostas comerciais com dados de clientes
+/output/pdf/Proposta-*
+/output/pdf/Minuta-*

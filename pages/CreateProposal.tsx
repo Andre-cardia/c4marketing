@@ -1,34 +1,18 @@
+import { CommercialFields } from '../components/proposals/CommercialFields';
+import { businessDate, emptyConditions, readConditions } from '../lib/commercialConditions';
+import PaymentDates from '../components/proposals/PaymentDates';
+import { dateError, monthlyDates } from '../lib/paymentDates';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import Header from '../components/Header';
 import { ArrowLeft, Check, DollarSign, Calendar, Target } from 'lucide-react';
 
-type ProposalService = {
-    id: string;
-    price: number;
-    details?: string;
-    deliveryTimeline?: string;
-    paymentTerms?: string;
-    recurringPrice?: number;
-    setupPrice?: number;
-};
+import { isRecurringContractService as isRecurringService } from '../lib/contractTerms';
+import { getRecurringAmount, getSetupAmount, negotiatedServices, pricingError, renewalError, proposalSchedule, type ProposalService } from '../lib/proposalPricing';
+import ProposalSchedule from '../components/proposals/ProposalSchedule';
 
-const RECURRING_SERVICE_IDS = ['traffic_management', 'hosting', 'ai_agents'];
-const HYBRID_SERVICE_IDS = ['ai_agents'];
-
-const isHybridService = (serviceId: string) => HYBRID_SERVICE_IDS.includes(serviceId);
-const isRecurringService = (serviceId: string) => RECURRING_SERVICE_IDS.includes(serviceId);
-
-const getRecurringAmount = (service: ProposalService) => {
-    if (service.id === 'ai_agents') return service.recurringPrice || 0;
-    return isRecurringService(service.id) ? service.price || 0 : 0;
-};
-
-const getSetupAmount = (service: ProposalService) => {
-    if (service.id === 'ai_agents') return service.setupPrice || 0;
-    return isRecurringService(service.id) ? 0 : service.price || 0;
-};
+const isHybridService = (serviceId: string) => serviceId === 'ai_agents';
 
 const getDisplayLabel = (serviceLabel: string, context: 'recurring' | 'setup') => {
     if (serviceLabel !== 'Agentes de IA') return serviceLabel;
@@ -41,7 +25,7 @@ const CreateProposal: React.FC = () => {
     const [newProposal, setNewProposal] = useState({
         companyName: '',
         responsibleName: '',
-        mediaLimit: 5000,
+        mediaLimit: 0,
         contractDuration: 6,
         services: [] as ProposalService[]
     });
@@ -56,17 +40,25 @@ const CreateProposal: React.FC = () => {
         { id: 'ai_agents', label: 'Agentes de IA', billingType: 'hybrid' }
     ];
 
-    // Calculate totals on the fly
-    const monthlyTotal = newProposal.services
-        .reduce((acc, curr) => acc + getRecurringAmount(curr), 0);
+    const updateService = (id: string, changes: Partial<ProposalService>) => {
+        setNewProposal(prev => ({
+            ...prev,
+            services: prev.services.map(service => service.id === id ? { ...service, ...changes } : service)
+        }));
+    };
+    const [conditions, setConditions] = useState(emptyConditions);
+    const [dates,setDates] = useState<string[]>([]);
+    const special = negotiatedServices(newProposal.services);
 
-    const oneTimeTotal = newProposal.services
-        .reduce((acc, curr) => acc + getSetupAmount(curr), 0);
+    const { regular: monthlyTotal, setup: oneTimeTotal } = proposalSchedule(newProposal.services, newProposal.contractDuration);
 
+    const error = pricingError(newProposal.services,newProposal.contractDuration) || renewalError(newProposal.services)
+        || (monthlyTotal>0 && dates.length ? dateError(dates,newProposal.contractDuration) : null);
     const formatCurrency = (val: number) => val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
     const handleCreateProposal = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (error || !newProposal.services.length || loading) return;
         setLoading(true);
 
         const slug = newProposal.companyName
@@ -75,16 +67,20 @@ const CreateProposal: React.FC = () => {
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '');
 
-        const suffix = Math.floor(1000 + Math.random() * 9000);
+        const suffix = crypto.randomUUID();
         const fullSlug = `${slug}-${suffix}`;
 
         try {
+            const commercial = readConditions(conditions, newProposal.services);
+            if (monthlyTotal > 0 && dates[0] < businessDate()) throw new Error('Confira o primeiro vencimento.');
             const { error } = await supabase.from('proposals').insert([{
+                commercial_conditions: commercial,
                 company_name: newProposal.companyName,
                 responsible_name: newProposal.responsibleName,
                 monthly_fee: monthlyTotal,
+                payment_dates: monthlyTotal > 0 ? dates : [],
                 setup_fee: oneTimeTotal,
-                media_limit: newProposal.mediaLimit,
+                media_limit: !commercial.media && newProposal.services.some(s => s.id === 'traffic_management') ? newProposal.mediaLimit : 0,
                 contract_duration: newProposal.contractDuration,
                 services: newProposal.services,
                 slug: fullSlug
@@ -164,12 +160,13 @@ const CreateProposal: React.FC = () => {
 
                                 <div className="space-y-3">
                                     {servicesList.map(service => {
-                                        const isSelected = newProposal.services.some(s => s.id === service.id);
                                         const serviceData = newProposal.services.find(s => s.id === service.id);
+                                        const isSelected = !!serviceData;
+                                        const intro = serviceData?.introductoryRate;
 
                                         return (
                                             <div key={service.id} className={`p-4 rounded-xl border transition-all duration-200 ${isSelected ? 'bg-slate-50 border-brand-coral shadow-sm' : 'border-slate-100 hover:bg-slate-50'}`}>
-                                                <div className="flex items-center gap-4">
+                                                <div className="flex flex-wrap items-center gap-4">
                                                     <input
                                                         type="checkbox"
                                                         checked={isSelected}
@@ -193,9 +190,10 @@ const CreateProposal: React.FC = () => {
                                                                 setNewProposal({ ...newProposal, services: currentServices.filter(s => s.id !== service.id) });
                                                             }
                                                         }}
+                                                        aria-label={service.label}
                                                         className="w-6 h-6 rounded border-slate-300 text-brand-coral focus:ring-brand-coral cursor-pointer"
                                                     />
-                                                    <div className="flex-1 cursor-pointer" onClick={() => {
+                                                    <div className="flex-1 min-w-[100px] cursor-pointer" onClick={() => {
                                                         const currentServices = newProposal.services;
                                                         if (!isSelected) {
                                                             setNewProposal({
@@ -218,7 +216,7 @@ const CreateProposal: React.FC = () => {
                                                             {service.billingType === 'hybrid'
                                                                 ? 'Setup + Recorrente'
                                                                 : service.billingType === 'recurring'
-                                                                    ? 'Recorrente'
+                                                                    ? 'Mensalidade regular'
                                                                     : 'Projeto Único'}
                                                         </span>
                                                     </div>
@@ -227,8 +225,10 @@ const CreateProposal: React.FC = () => {
                                                         <div className="w-32 animate-in slide-in-from-right-4 duration-300">
                                                             <input
                                                                 type="number"
-                                                                placeholder="R$ 0,00"
-                                                                value={serviceData?.price || ''}
+                                                                min="0" step="0.01" placeholder="R$ 0,00"
+                                                                aria-label={isRecurringService(service.id) ? 'Mensalidade regular de ' + service.label : 'Preço de ' + service.label}
+                                                                disabled={serviceData?.complimentary}
+                                                                value={serviceData?.complimentary ? '0' : serviceData?.price || ''}
                                                                 onChange={e => {
                                                                     const price = parseFloat(e.target.value) || 0;
                                                                     setNewProposal(prev => ({
@@ -249,7 +249,8 @@ const CreateProposal: React.FC = () => {
                                                                     <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Recorrência</label>
                                                                     <input
                                                                         type="number"
-                                                                        placeholder="R$ 0,00"
+                                                                        min="0" step="0.01" placeholder="R$ 0,00"
+                                                                        aria-label="Mensalidade regular de Agentes de IA"
                                                                         value={serviceData?.recurringPrice || ''}
                                                                         onChange={e => {
                                                                             const recurringPrice = parseFloat(e.target.value) || 0;
@@ -265,7 +266,7 @@ const CreateProposal: React.FC = () => {
                                                                     <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Setup</label>
                                                                     <input
                                                                         type="number"
-                                                                        placeholder="R$ 0,00"
+                                                                        min="0" step="0.01" placeholder="R$ 0,00"
                                                                         value={serviceData?.setupPrice || ''}
                                                                         onChange={e => {
                                                                             const setupPrice = parseFloat(e.target.value) || 0;
@@ -284,6 +285,63 @@ const CreateProposal: React.FC = () => {
 
                                                 {isSelected && (
                                                     <div className="mt-4 pl-10 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                                                        {isRecurringService(service.id) && (
+                                                            <div className="space-y-3 text-sm">
+                                                                <label className="flex items-center gap-2 font-medium cursor-pointer">
+                                                                    <input type="checkbox" checked={!!intro}
+                                                                        onChange={e => updateService(service.id, {
+                                                                            introductoryRate: e.target.checked ? { months: 1, price: NaN } : undefined
+                                                                        })} />
+                                                                    Desconto nas primeiras mensalidades
+                                                                </label>
+                                                                {intro && (
+                                                                    <div className="grid sm:grid-cols-2 gap-3">
+                                                                        <label>Mensalidade inicial (R$)
+                                                                            <input required type="number" min="0" step="0.01"
+                                                                                className="mt-1 w-full p-2 border rounded-lg bg-white"
+                                                                                value={Number.isNaN(intro.price) ? '' : intro.price}
+                                                                                onChange={e => updateService(service.id, {
+                                                                                    introductoryRate: { ...intro, price: e.target.valueAsNumber }
+                                                                                })} />
+                                                                        </label>
+                                                                        <label>Meses com desconto
+                                                                            <input required type="number" min="1" max={newProposal.contractDuration || undefined}
+                                                                                className="mt-1 w-full p-2 border rounded-lg bg-white"
+                                                                                value={Number.isNaN(intro.months) ? '' : intro.months}
+                                                                                onChange={e => updateService(service.id, {
+                                                                                    introductoryRate: { ...intro, months: e.target.valueAsNumber }
+                                                                                })} />
+                                                                        </label>
+                                                                        <label className="sm:col-span-2">Desconto na renovação de {service.label}
+                                                                            <select required value={intro.renewal ?? ''} className="mt-1 w-full p-2 border rounded-lg bg-white"
+                                                                                onChange={e => updateService(service.id, {
+                                                                                    introductoryRate: { ...intro, renewal: e.target.value as 'regular' | 'repeat' }
+                                                                                })}>
+                                                                                <option value="">Escolha como renovar</option>
+                                                                                <option value="regular">Somente no contrato inicial</option>
+                                                                                <option value="repeat">Repetir nas primeiras mensalidades de cada renovação</option>
+                                                                            </select>
+                                                                        </label>
+                                                                        <p className="sm:col-span-2 text-slate-600">
+                                                                            {Number.isFinite(intro.price) && getRecurringAmount(serviceData) > intro.price &&
+                                                                                <>Desconto de {formatCurrency(getRecurringAmount(serviceData) - intro.price)} por mês. </>}
+                                                                            Mensalidade regular de {formatCurrency(getRecurringAmount(serviceData))}.
+                                                                            O desconto não altera a implantação.
+                                                                        </p>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                        {service.billingType === 'one_time' && (
+                                                            <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                                                                <input type="checkbox" checked={!!serviceData?.complimentary}
+                                                                    onChange={e => updateService(service.id, {
+                                                                        complimentary: e.target.checked || undefined,
+                                                                        price: 0, paymentTerms: undefined
+                                                                    })} />
+                                                                Cortesia sem custo adicional
+                                                            </label>
+                                                        )}
                                                         <div>
                                                             <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Detalhamento do Serviço (Opcional)</label>
                                                             <textarea
@@ -318,22 +376,24 @@ const CreateProposal: React.FC = () => {
                                                                         className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-brand-coral outline-none text-sm text-slate-900 bg-white"
                                                                     />
                                                                 </div>
-                                                                <div>
-                                                                    <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Condições de Pagamento (Opcional)</label>
-                                                                    <textarea
-                                                                        placeholder="Ex: 50% na assinatura + 50% na entrega"
-                                                                        value={serviceData?.paymentTerms || ''}
-                                                                        onChange={e => {
-                                                                            const paymentTerms = e.target.value;
-                                                                            setNewProposal(prev => ({
-                                                                                ...prev,
-                                                                                services: prev.services.map(s => s.id === service.id ? { ...s, paymentTerms } : s)
-                                                                            }));
-                                                                        }}
-                                                                        className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-brand-coral outline-none text-sm resize-none text-slate-900 bg-white"
-                                                                        rows={2}
-                                                                    />
-                                                                </div>
+                                                                {!serviceData?.complimentary && (
+                                                                    <div>
+                                                                        <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Condições de Pagamento (Opcional)</label>
+                                                                        <textarea
+                                                                            placeholder="Ex: 50% na assinatura + 50% na entrega"
+                                                                            value={serviceData?.paymentTerms || ''}
+                                                                            onChange={e => {
+                                                                                const paymentTerms = e.target.value;
+                                                                                setNewProposal(prev => ({
+                                                                                    ...prev,
+                                                                                    services: prev.services.map(s => s.id === service.id ? { ...s, paymentTerms } : s)
+                                                                                }));
+                                                                            }}
+                                                                            className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-brand-coral outline-none text-sm resize-none text-slate-900 bg-white"
+                                                                            rows={2}
+                                                                        />
+                                                                    </div>
+                                                                )}
                                                             </>
                                                         )}
                                                     </div>
@@ -352,22 +412,22 @@ const CreateProposal: React.FC = () => {
                                         Detalhes de Contrato Recorrente
                                     </h2>
                                     <div className="grid md:grid-cols-2 gap-6">
-                                        {newProposal.services.some(s => s.id === 'traffic_management') && (
+                                        {!conditions.media && newProposal.services.some(s => s.id === 'traffic_management') && (
                                             <div>
                                                 <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
-                                                    Verba de Mídia (Ads) <span className="text-red-500">*</span>
+                                                    Estimativa mensal de mídia (opcional)
                                                 </label>
                                                 <div className="relative">
                                                     <Target className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
                                                     <input
                                                         type="number"
-                                                        required
-                                                        value={newProposal.mediaLimit}
-                                                        onChange={e => setNewProposal({ ...newProposal, mediaLimit: parseFloat(e.target.value) })}
+                                                        min="0" step="0.01"
+                                                        value={newProposal.mediaLimit || ''}
+                                                        onChange={e => setNewProposal({ ...newProposal, mediaLimit: parseFloat(e.target.value) || 0 })}
                                                         className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
                                                     />
                                                 </div>
-                                                <p className="text-xs text-slate-400 mt-2">Valor sugerido para investimento nas plataformas.</p>
+                                                <p className="text-xs text-slate-400 mt-2">A estimativa não autoriza gastos.</p>
                                             </div>
                                         )}
                                         <div>
@@ -380,8 +440,12 @@ const CreateProposal: React.FC = () => {
                                                     type="number"
                                                     required
                                                     min="1"
-                                                    value={newProposal.contractDuration}
-                                                    onChange={e => setNewProposal({ ...newProposal, contractDuration: parseInt(e.target.value) })}
+                                                    aria-label="Tempo de contrato (meses)"
+                                                    value={newProposal.contractDuration || ''}
+                                                    onChange={e => {
+                                                        setNewProposal({ ...newProposal, contractDuration: e.target.valueAsNumber });
+                                                        if (dates.length) setDates(monthlyDates(dates[0],e.target.valueAsNumber));
+                                                    }}
                                                     className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
                                                 />
                                             </div>
@@ -391,6 +455,10 @@ const CreateProposal: React.FC = () => {
                                 </div>
                             )}
 
+                            {monthlyTotal>0 && <PaymentDates dates={dates} onChange={setDates} months={newProposal.contractDuration}/>}
+                            <div className="bg-white rounded-2xl p-6 border border-slate-200">
+                                <CommercialFields services={newProposal.services} value={conditions} onChange={setConditions} />
+                            </div>
                         </form>
                     </div>
 
@@ -405,9 +473,9 @@ const CreateProposal: React.FC = () => {
                                     Resumo Financeiro
                                 </h3>
 
-                                <div className="space-y-6">
+                                {!special && <div className="space-y-6">
                                     <div>
-                                        <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Mensalidade Total</p>
+                                        <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Mensalidade total</p>
                                         <p className="text-4xl font-black font-montserrat">{formatCurrency(monthlyTotal)}</p>
                                         <div className="mt-2 space-y-1">
                                             {newProposal.services.filter(s => isRecurringService(s.id)).map(s => (
@@ -431,12 +499,20 @@ const CreateProposal: React.FC = () => {
                                             ))}
                                         </div>
                                     </div>
-                                </div>
+                                </div>}
+
+                                {error ? (
+                                    <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">{error}</p>
+                                ) : special && (
+                                    <div className="mt-6 border-t border-slate-700 pt-4">
+                                        <ProposalSchedule services={special} duration={newProposal.contractDuration} />
+                                    </div>
+                                )}
 
                                 <button
                                     form="create-proposal-form"
                                     type="submit"
-                                    disabled={loading}
+                                    disabled={loading || !!error || !newProposal.services.length}
                                     className="w-full mt-8 bg-brand-coral text-white py-4 rounded-xl font-bold hover:bg-red-500 transition-all shadow-lg hover:shadow-brand-coral/30 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     {loading ? (

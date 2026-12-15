@@ -1,3 +1,5 @@
+import { businessDate, CONDITIONS_REVISION, type CommercialConditions } from '../lib/commercialConditions';
+import { ContractSigning } from '../components/proposals/ContractSigning';
 import React, { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
@@ -18,6 +20,9 @@ interface Proposal {
     responsible_name: string;
     created_at: string;
     contract_duration: number;
+    monthly_fee?: number;
+    payment_dates?: string[];
+    commercial_conditions?: CommercialConditions | null;
     services?: { id: string; price: number }[];
 }
 
@@ -136,6 +141,10 @@ const mapAcceptanceToReviewSummary = (acceptance: Acceptance): FinancialReviewAc
     id: acceptance.id,
     companyDisplayName: getCompanyDisplayName(acceptance.company_name, acceptance.company_alias),
     acceptedAt: acceptance.timestamp,
+    earliestBillingDate: acceptance.contract_snapshot?.terms_revision === CONDITIONS_REVISION
+        && acceptance.contract_snapshot?.signature?.signed_at
+        ? businessDate(new Date(acceptance.contract_snapshot.signature.signed_at)) : undefined,
+    signedSchedule: acceptance.contract_snapshot?.commercial_contract?.terms?.payments?.filter((line:string)=>/^\d+ª parcela em /.test(line)),
     billingStartDate: acceptance.billing_start_date || '',
     monthlyFee: getAcceptanceMonthlyFee(acceptance),
     nonRecurringTotal: getAcceptanceNonRecurringTotal(acceptance),
@@ -150,6 +159,7 @@ const Proposals: React.FC = () => {
     const { userRole, loading: roleLoading } = useUserRole();
     const canManageFinancialReview = userRole === 'gestor' || userRole === 'admin';
 
+    const [signing, setSigning] = useState<Proposal | null>(null);
     const [proposals, setProposals] = useState<Proposal[]>([]);
     const [loading, setLoading] = useState(true);
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
@@ -719,6 +729,7 @@ const Proposals: React.FC = () => {
 
     return (
         <div className="space-y-8">
+            {signing && <ContractSigning staff proposal={signing} close={()=>{setSigning(null);void fetchData();}} />}
             <div className="flex flex-col md:flex-row justify-between items-end md:items-center mb-8 gap-4">
                 <div>
                     <h2 className="text-2xl font-bold text-neutral-900 dark:text-white">Gerenciar Propostas</h2>
@@ -822,6 +833,7 @@ const Proposals: React.FC = () => {
                                             </td>
                                             <td className="p-5">
                                                 <div className="flex items-center gap-3">
+                                                    {canManageFinancialReview && <button onClick={()=>setSigning(proposal)} className="font-bold hover:underline">Assinatura</button>}
                                                     <button
                                                         onClick={() => copyLink(proposal.slug)}
                                                         className="text-neutral-400 hover:text-brand-coral p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"

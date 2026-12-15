@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "check:brain:canary": "node scripts/check_brain_canary.js",
     "check:brain:memory-long": "node scripts/check_brain_memory_long_horizon.js",
@@ -14,6 +15,8 @@
     "check:brain:memory-quality": "node scripts/check_brain_memory_quality_audit.js",
     "check:brain:governance-cost-quality": "node scripts/check_brain_cost_quality_governance.js",
     "check:brain:stability-streak": "node scripts/check_brain_memory_stability_streak.js",
+    "check:proposal:pricing": "node scripts/check_proposal_pricing.mjs",
+    "check:contract:terms": "node scripts/check_contract_terms.mjs",
     "check:finance:dashboard-rules": "node scripts/check_financial_dashboard_rules.js"
   },
   "dependencies": {
@@ -41,6 +44,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"

@@ -1,7 +1,7 @@
-export type ContractBodyVersion = 1 | 2;
+export type ContractBodyVersion = 1 | 2 | 3;
 
 export const LEGACY_CONTRACT_BODY_VERSION: ContractBodyVersion = 1;
-export const CURRENT_CONTRACT_BODY_VERSION: ContractBodyVersion = 2;
+export const CURRENT_CONTRACT_BODY_VERSION: ContractBodyVersion = 3;
 
 export const C4_CONTRACT_COMPANY_NAME = 'C4 Marketing (HAC ASSESSORIA E CONSULTORIA LTDA)';
 export const C4_CONTRACT_COMPANY_CITY = 'Florianópolis/SC';
@@ -31,7 +31,7 @@ const CONTRACT_TIME_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
 export const normalizeContractBodyVersion = (value: unknown): ContractBodyVersion =>
     value === CURRENT_CONTRACT_BODY_VERSION
         ? CURRENT_CONTRACT_BODY_VERSION
-        : LEGACY_CONTRACT_BODY_VERSION;
+        : value === 2 ? 2 : LEGACY_CONTRACT_BODY_VERSION;
 
 export const isRecurringContractService = (serviceId: string) =>
     RECURRING_CONTRACT_SERVICE_IDS.includes(

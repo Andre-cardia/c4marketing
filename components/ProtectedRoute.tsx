@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 
 interface ProtectedRouteProps {
@@ -10,9 +10,9 @@ interface ProtectedRouteProps {
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
     const [session, setSession] = useState<any>(null);
     const [loading, setLoading] = useState(true);
-    const [authorized, setAuthorized] = useState(false);
     const [userRole, setUserRole] = useState<string | null>(null);
-    const navigate = useNavigate();
+    // React Router can reuse this guard when redirecting between protected pages.
+    const authorized = !!userRole && (!allowedRoles?.length || allowedRoles.includes(userRole));
 
     useEffect(() => {
         checkAuth();
@@ -20,7 +20,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
             if (!session) {
                 setSession(null);
-                setAuthorized(false);
+                setUserRole(null);
             }
         });
 
@@ -43,7 +43,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
             if (refreshError || !refreshed.session) {
                 await supabase.auth.signOut();
                 setSession(null);
-                setAuthorized(false);
+                setUserRole(null);
                 setLoading(false);
                 return;
             }
@@ -52,7 +52,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
             if (secondCheck.error || !secondCheck.data?.user) {
                 await supabase.auth.signOut();
                 setSession(null);
-                setAuthorized(false);
+                setUserRole(null);
                 setLoading(false);
                 return;
             }
@@ -75,15 +75,6 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
                 setSession(null);
             } else {
                 setUserRole(userRecord.role);
-                // Check if role is allowed
-                if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(userRecord.role)) {
-                    console.warn(`Access Denied: Role ${userRecord.role} not in allowed list [${allowedRoles}]`);
-                    setAuthorized(false);
-                    // Optional: redirect to dashboard or show unauthorized message
-                    // For now, we'll just set authorized to false which redirects to /
-                } else {
-                    setAuthorized(true);
-                }
             }
         } catch (err) {
             console.error('Error verifying user:', err);

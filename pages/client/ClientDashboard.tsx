@@ -1,3 +1,4 @@
+import { ClientContracts } from '../../components/proposals/ContractSigning';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useUserRole } from '../../lib/UserRoleContext';
@@ -97,7 +98,7 @@ const ClientDashboard: React.FC = () => {
         const foundProjects: ProjectSummary[] = [];
 
         const { data: trafficProject } = await supabase
-            .from('traffic_projects').select('*').eq('acceptance_id', acceptance.id).single();
+            .from('traffic_projects').select('*').eq('acceptance_id', acceptance.id).maybeSingle();
         if (trafficProject) {
             const { data: campaigns } = await supabase
                 .from('traffic_campaigns')
@@ -108,7 +109,7 @@ const ClientDashboard: React.FC = () => {
         }
 
         const { data: lpProject } = await supabase
-            .from('landing_page_projects').select('*').eq('acceptance_id', acceptance.id).single();
+            .from('landing_page_projects').select('*').eq('acceptance_id', acceptance.id).maybeSingle();
         if (lpProject) {
             const { data: pages } = await supabase
                 .from('landing_pages').select('*').eq('landing_page_project_id', lpProject.id).order('created_at', { ascending: false });
@@ -116,7 +117,7 @@ const ClientDashboard: React.FC = () => {
         }
 
         const { data: webProject } = await supabase
-            .from('website_projects').select('*').eq('acceptance_id', acceptance.id).single();
+            .from('website_projects').select('*').eq('acceptance_id', acceptance.id).maybeSingle();
         if (webProject) {
             const { data: sites } = await supabase
                 .from('websites').select('*').eq('website_project_id', webProject.id).order('created_at', { ascending: false });
@@ -163,6 +164,7 @@ const ClientDashboard: React.FC = () => {
                         : <>Não encontramos nenhum projeto ativo vinculado ao email <span className="font-bold text-neutral-900 dark:text-white">{email}</span>.</>
                     }
                 </p>
+                {!isPreviewMode && <ClientContracts/>}
                 <button
                     onClick={() => isPreviewMode ? navigate(-1) : handleLogout()}
                     className="px-8 py-3 bg-white hover:bg-neutral-50 dark:bg-neutral-900 dark:hover:bg-neutral-800 rounded-xl transition-all border border-neutral-200 dark:border-neutral-700 font-medium shadow-lg hover:-translate-y-0.5 text-neutral-700 dark:text-white"
@@ -250,6 +252,7 @@ const ClientDashboard: React.FC = () => {
                         <Wallet size={20} />
                         <span className="font-semibold text-sm font-montserrat">Financeiro</span>
                     </button>
+                {!isPreviewMode && <ClientContracts/>}
                 </nav>
 
                 <div className="px-3 pb-2">

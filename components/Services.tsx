@@ -164,6 +164,13 @@ const Services: React.FC<ServicesProps> = ({ services = ['traffic_management'] }
           </div>
         )}
 
+        {hasService('hosting') && (
+          <div className="mb-8 rounded-3xl border border-slate-200 bg-white p-8">
+            <h3 className="font-bold text-xl">Hospedagem</h3>
+            <p className="mt-2 text-slate-600">{(getServiceData('hosting') as { details?: string })?.details || 'Hospedagem do site com cobrança mensal.'}</p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           {SERVICES_CONFIG.filter(c => c.id !== 'ai_agents').map((config) => (
             hasService(config.id) && (

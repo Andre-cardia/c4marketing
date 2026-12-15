@@ -41,7 +41,7 @@ export const SERVICES_CONFIG: ServiceConfig[] = [
     {
         id: 'ecommerce',
         title: 'E-commerce Completo',
-        description: 'Loja virtual integrada com meios de pagamento e logística. Cadastro de produtos ilimitado, gestão de estoque e área do cliente.',
+        description: 'Loja virtual integrada com meios de pagamento e logística. Cadastro inicial de até 50 produtos, gestão de estoque e área do cliente.',
         icon: 'ShoppingCart',
         colorTheme: 'purple',
         priceLabel: 'Status',
@@ -133,6 +133,8 @@ export const AI_AGENTS_CONFIG = {
     ]
 };
 
+export const TRAFFIC_IMPLEMENTATION_TERM = 'Implementação em até 5 dias úteis após a C4 receber o briefing e todos os demais itens solicitados para iniciar as campanhas.';
+
 export const TRAFFIC_MANAGEMENT_CONFIG = {
     id: 'traffic_management',
     title: 'Gestão de Tráfego',
@@ -154,6 +156,6 @@ export const TRAFFIC_MANAGEMENT_CONFIG = {
         "Acompanhamento e monitoramento diário",
         "Suporte prioritário em horário comercial",
         "Relatórios mensais de performance (ROAS, CPC, CPA)",
-        "Implementação em até 5 dias úteis pós-briefing"
+        TRAFFIC_IMPLEMENTATION_TERM
     ]
 };

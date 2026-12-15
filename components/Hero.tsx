@@ -1,4 +1,5 @@
 import React from 'react';
+import { isRecurringContractService } from '../lib/contractTerms';
 
 interface HeroProps {
   companyName?: string;
@@ -9,8 +10,8 @@ interface HeroProps {
 }
 
 const Hero: React.FC<HeroProps> = ({
-  companyName = "Amplexo Diesel Service",
-  responsibleName = "Marcos Fachinetto",
+  companyName,
+  responsibleName,
   createdAt,
   contractDuration = 6,
   services = []
@@ -25,12 +26,13 @@ const Hero: React.FC<HeroProps> = ({
     : [];
 
   const hasTraffic = serviceIds.includes('traffic_management');
-  const hasSiteOrLP = serviceIds.includes('website') || serviceIds.includes('landing_page') || serviceIds.includes('ecommerce');
   const hasAIAgents = serviceIds.includes('ai_agents');
 
   const pillars: string[] = [];
   if (hasTraffic) pillars.push('anúncios segmentados no Google Ads e Meta Ads');
-  if (hasSiteOrLP) pillars.push('criação de Landing Pages de Alta Performance e Sites');
+  if (serviceIds.includes('landing_page')) pillars.push('criação de landing page');
+  if (serviceIds.includes('website')) pillars.push('criação de site institucional');
+  if (serviceIds.includes('ecommerce')) pillars.push('criação de loja virtual');
   if (hasAIAgents) pillars.push('implementação de Agentes de IA');
 
   const joinPillars = (items: string[]) => {
@@ -76,11 +78,15 @@ const Hero: React.FC<HeroProps> = ({
               <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Data:</p>
               <p className="text-lg font-semibold text-slate-800">{displayDate}</p>
             </div>
-            <div className="w-px h-12 bg-slate-200 hidden sm:block"></div>
-            <div>
-              <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Vigência:</p>
-              <p className="text-lg font-semibold text-slate-800">{contractDuration} Meses</p>
-            </div>
+            {serviceIds.some(isRecurringContractService) && (
+              <>
+                <div className="w-px h-12 bg-slate-200 hidden sm:block"></div>
+                <div>
+                  <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Vigência:</p>
+                  <p className="text-lg font-semibold text-slate-800">{contractDuration} {contractDuration === 1 ? 'mês' : 'meses'}</p>
+                </div>
+              </>
+            )}
           </div>
 
           <p className="text-xl text-slate-600 leading-relaxed max-w-2xl mb-10">
