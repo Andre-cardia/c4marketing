@@ -196,12 +196,15 @@ async function check(role) {
                 await count(page.getByText('Ver Todos os Projetos'), canOpen, 'projetos');
                 await count(page.locator('[title="Ver Kanban"]'), false, 'sem tarefas');
                 await page.getByText('Ver Agenda Completa').click();
-                await text('Agenda da Equipe');
+                await text('Agenda C4');
                 await text('Reunião simulada');
                 await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
                 assert.equal(page.url(), site + '/meetings');
+                await page.getByText('Reservas da agenda anterior', {exact:true}).click();
+                await text('Agenda anterior · Cal.com');
+                await count(page.getByText('Consultar reservas anteriores no Cal.com'), false, 'API legada desativada');
                 await page.goto(site + '/agenda');
-                await text('Agenda da Equipe');
+                await text('Agenda C4');
                 await text('Reunião simulada');
                 await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
                 assert.equal(page.url(), site + '/meetings');

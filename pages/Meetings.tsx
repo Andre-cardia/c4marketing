@@ -53,14 +53,15 @@ export default function Meetings() {
     return (
         <div className="max-w-5xl mx-auto space-y-6 text-neutral-900 dark:text-white">
             <div className="flex flex-wrap gap-4 justify-between items-center">
-                <h1 className="font-bold text-2xl sm:text-3xl">Agenda da Equipe</h1>
+                <h1 className="font-bold text-2xl sm:text-3xl">Agenda C4</h1>
                 <Link to="/account#disponibilidade" className={secondary}>
                     <Settings size={16} />
                     Minha disponibilidade
                 </Link>
             </div>
             <AgendaPanel />
-            <aside className="border-t dark:border-neutral-700 pt-4 text-sm text-neutral-500 space-y-1">
+            <details className="border-t dark:border-neutral-700 pt-4 text-sm text-neutral-500 space-y-2">
+                <summary className="cursor-pointer font-semibold">Reservas da agenda anterior</summary>
                 <a
                     className="inline-flex gap-1 items-center underline"
                     href="https://cal.com/grupo-c4/reuniao-grupo-c4"
@@ -73,8 +74,8 @@ export default function Meetings() {
                     Reservas feitas pelo Cal.com continuam separadas. Confira os compromissos anteriores antes de
                     abrir novos horários.
                 </p>
-                <PreviousCalendar />
-            </aside>
+                {import.meta.env.VITE_CALCOM_LEGACY_ENABLED === 'true' && <PreviousCalendar />}
+            </details>
         </div>
     );
 }
