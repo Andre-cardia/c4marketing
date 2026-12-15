@@ -1,3 +1,4 @@
+import BookingModal from '../components/projects/BookingModal';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -57,6 +58,7 @@ const CRM: React.FC = () => {
     const [activities, setActivities] = useState<CRMActivity[]>([]);
     const [followups, setFollowups] = useState<CRMFollowup[]>([]);
     const [stageHistory, setStageHistory] = useState<CRMStageHistory[]>([]);
+    const [showAgenda,setShowAgenda] = useState(false);
     const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
     const [currentUserId, setCurrentUserId] = useState<string | null>(null);
     const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
@@ -891,6 +893,11 @@ const CRM: React.FC = () => {
                             {selectedLead ? selectedLead.name : 'Selecione um card no kanban'}
                         </h2>
                     </div>
+                    {selectedLead && !isReadOnly && <>
+                        <button className="ml-auto mr-4 text-[13px] font-bold text-brand-coral hover:underline" onClick={()=>setShowAgenda(true)}>Agenda</button>
+                        <BookingModal key={selectedLead.id} isOpen={showAgenda} onClose={()=>setShowAgenda(false)}
+                            leadId={selectedLead.id} name={selectedLead.name} email={selectedLead.email || ''} company={selectedLead.company_name}/>
+                    </>}
                     {selectedLead && !isReadOnly && (
                         <button
                             onClick={() => openEditLeadModal(selectedLead)}

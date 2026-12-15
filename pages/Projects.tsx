@@ -15,6 +15,7 @@ interface Project {
     company_alias?: string | null;
     company_display_name: string;
     responsible_name: string;
+    email?: string;
     status: string;
     services: any[];
     created_at: string;
@@ -94,6 +95,7 @@ const Projects: React.FC = () => {
                     company_alias: acc.company_alias || null,
                     company_display_name: getCompanyDisplayName(acc.company_name, acc.company_alias),
                     responsible_name: acc.name,
+                    email: acc.email,
                     status: acc.status,
                     services: services,
                     created_at: acc.timestamp,

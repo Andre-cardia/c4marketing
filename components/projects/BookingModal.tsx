@@ -1,65 +1,35 @@
-import React, { useEffect } from 'react';
-import { X, Calendar } from 'lucide-react';
-import Cal, { getCalApi } from "@calcom/embed-react";
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
+import { Context } from '../../lib/agenda';
+import AgendaPanel from '../AgendaPanel';
 
-interface BookingModalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    calLink: string;
-    companyName: string;
-}
-
-const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, calLink, companyName }) => {
-
-    useEffect(() => {
-        (async function () {
-            const cal = await getCalApi();
-            cal("ui", { "styles": { "branding": { "brandColor": "#E24A4A" } }, "hideEventTypeDetails": false, "layout": "month_view" });
-        })();
-    }, [isOpen]);
-
+export default function BookingModal({
+    isOpen,
+    onClose,
+    ...context
+}: Context & { isOpen: boolean; onClose: () => void }) {
     if (!isOpen) return null;
-
-    // Clean up calLink to handle full URLs or just usernames
-    // If it starts with http, extract the path, otherwise treat as username/path
-    const cleanCalLink = calLink.replace(/^https?:\/\/(www\.)?cal\.com\//, '').replace(/^\//, '');
-
-    return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-            <div className="bg-white dark:bg-slate-900 w-full h-[90vh] max-w-5xl rounded-2xl overflow-hidden flex flex-col shadow-2xl relative">
-
-                {/* Header */}
-                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-white dark:bg-slate-900 z-10">
-                    <div className="flex items-center gap-3">
-                        <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
-                            <Calendar size={20} />
-                        </div>
-                        <div>
-                            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                                Agendar Reunião
-                            </h2>
-                            <p className="text-xs text-slate-500">{companyName}</p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full text-slate-400 transition-colors"
-                    >
-                        <X size={24} />
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[200] bg-black/60 flex justify-center items-center p-3"
+            onClick={(e) => e.stopPropagation()}
+        >
+            <section
+                role="dialog"
+                aria-modal="true"
+                aria-label="Agenda C4"
+                className="w-full max-w-3xl bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-white p-4 sm:p-6 rounded-2xl overflow-y-auto max-h-[92vh] space-y-5"
+            >
+                <header className="flex justify-between gap-3 items-center">
+                    <h2 className="font-bold text-xl break-words">Agenda · {context.company || context.name}</h2>
+                    <button aria-label="Fechar agenda" className="p-2" onClick={onClose}>
+                        <X size={19} />
                     </button>
-                </div>
-
-                {/* Content */}
-                <div className="flex-1 w-full h-full overflow-hidden bg-white dark:bg-slate-900">
-                    <Cal
-                        calLink={cleanCalLink}
-                        style={{ width: "100%", height: "100%", overflow: "scroll" }}
-                        config={{ layout: 'month_view' }}
-                    />
-                </div>
-            </div>
-        </div>
+                </header>
+                <AgendaPanel context={context} />
+            </section>
+        </div>,
+        document.body,
     );
-};
-
-export default BookingModal;
+}

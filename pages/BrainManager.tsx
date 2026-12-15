@@ -146,6 +146,12 @@ export default function BrainManager() {
             // 2. Get AI response (Returns { answer, documents })
             const response = await askBrain(userMsgContent, sessionId);
 
+            if (response.meta?.source === 'agenda') {
+                setMessages(prev => [...prev, { ...tempUserMsg, id: 'agenda-' + Date.now(),
+                    role: 'assistant', content: response.answer }]);
+                return;
+            }
+
             // 2.1. Renomear sessão com sugestão do LLM (primeira mensagem)
             const suggestedTitle = (response.meta?.suggested_session_title || '').trim();
             if (suggestedTitle) {

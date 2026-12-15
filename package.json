@@ -21,7 +21,8 @@
     "check:navigation": "node scripts/check_navigation.mjs",
     "check:tasks": "node scripts/check_task_metrics.mjs",
     "check:access": "node scripts/check_dashboard_access.mjs",
-    "check:calendar": "deno test --no-lock supabase/functions/team-calendar/handler_test.ts"
+    "check:calendar": "deno test --no-lock supabase/functions/team-calendar/handler_test.ts",
+    "check:agenda": "node scripts/check_agenda.mjs && deno test --node-modules-dir=none --no-lock supabase/functions/agenda/agenda_test.ts"
   },
   "dependencies": {
     "@calcom/embed-react": "^1.5.3",

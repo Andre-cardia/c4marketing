@@ -1,4 +1,4 @@
-import { type Booking, upcomingBookings as listBookings } from '../lib/teamCalendar';
+import { agenda, type Meeting, timeOf, zone } from '../lib/agenda';
 import { businessDate } from '../lib/commercialConditions';
 import { formatDeadline, isAssignedTo, isOverdue, taskMetrics } from '../lib/taskMetrics';
 import { canAccess } from '../lib/navigation';
@@ -75,7 +75,7 @@ const Dashboard: React.FC = () => {
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
     const [notices, setNotices] = useState<Notice[]>([]);
     const [tasks, setTasks] = useState<Task[]>([]);
-    const [upcomingBookings, setUpcomingBookings] = useState<Booking[]>([]);
+    const [upcomingBookings, setUpcomingBookings] = useState<Meeting[]>([]);
     const [accessLogs, setAccessLogs] = useState<AccessLog[]>([]);
     const [usersMap, setUsersMap] = useState<Map<string, any>>(new Map());
     const [usersEmailMap, setUsersEmailMap] = useState<Map<string, any>>(new Map());
@@ -271,13 +271,13 @@ const Dashboard: React.FC = () => {
     const fetchUpcomingBookings = async () => {
         setCalendarError(false);
         try {
-            const rows = await listBookings();
+            const { bookings: rows } = await agenda('list');
             const start = Date.now();
             const end = start + 7 * 86400000;
             setUpcomingBookings(rows.filter(row => {
-                const time = Date.parse(row.startTime);
+                const time = Date.parse(row.start_at);
                 return time >= start && time <= end;
-            }).sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime)));
+            }).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)));
         } catch {
             setCalendarError(true);
         }
@@ -711,20 +711,20 @@ const Dashboard: React.FC = () => {
                                         <div key={booking.id} className="flex items-center gap-3 p-3 bg-neutral-50 dark:bg-neutral-800/30 rounded-c4 border border-neutral-100 dark:border-neutral-800">
                                             <div className="flex flex-col items-center justify-center w-10 h-10 bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-700 shadow-sm shrink-0">
                                                 <span className="text-[10px] font-bold text-neutral-500 uppercase">
-                                                    {new Date(booking.startTime).toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3)}
+                                                    {new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone:zone, weekday: 'short' }).slice(0, 3)}
                                                 </span>
                                                 <span className="text-sm font-bold text-brand-coral leading-none">
-                                                    {new Date(booking.startTime).getDate()}
+                                                    {new Date(booking.start_at).toLocaleDateString('pt-BR', {timeZone:zone, day:'2-digit'})}
                                                 </span>
                                             </div>
                                             <div className="min-w-0 flex-1">
-                                                <h4 className="font-bold text-neutral-800 dark:text-white text-xs truncate" title={booking.title}>{booking.title}</h4>
+                                                <h4 className="font-bold text-neutral-800 dark:text-white text-xs truncate" title={booking.subject}>{booking.subject}</h4>
                                                 <div className="flex items-center gap-2 text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5">
                                                     <Clock size={10} />
-                                                    {new Date(booking.startTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} - {new Date(booking.endTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                                    {timeOf(booking.start_at)} - {timeOf(booking.end_at)}
                                                 </div>
                                             </div>
-                                            {booking.meetingUrl && (
+                                            {booking.meet_url && (
                                                 <a
                                                     href="/meetings"
                                                     className="p-1.5 bg-brand-coral/10 hover:bg-brand-coral text-brand-coral hover:text-white rounded-lg transition-colors"

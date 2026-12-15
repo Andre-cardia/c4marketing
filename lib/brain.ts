@@ -1,3 +1,4 @@
+import { agendaQuestion, agendaAnswer } from './agenda';
 import { supabase } from './supabase';
 
 export interface BrainDocument {
@@ -203,6 +204,8 @@ export async function askBrain(
     sessionId?: string,
     options?: { forcedAgent?: string }
 ): Promise<AskBrainResponse> {
+    const schedule = !options?.forcedAgent && agendaQuestion(query);
+    if (schedule) return agendaAnswer(schedule);
     const now = new Date();
     const clientToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const clientTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';

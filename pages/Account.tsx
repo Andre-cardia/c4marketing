@@ -1,8 +1,8 @@
+import AgendaSettings from '../components/AgendaSettings';
 import { canAccess } from '../lib/navigation';
-import { type Booking, upcomingBookings, cancelBooking } from '../lib/teamCalendar';
 import { activeStatuses, formatDeadline, isAssignedTo, isOverdue } from '../lib/taskMetrics';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Camera, Save, User, Mail, Shield, AlertCircle, Loader2, Lock, Eye, EyeOff, Key, ClipboardList, Clock, Briefcase, ExternalLink, Activity, CheckCircle, AlertTriangle, Calendar, Video, Bot, Sparkles, MessageSquare, Trash2 } from 'lucide-react';
+import { Camera, Save, User, Mail, Shield, AlertCircle, Loader2, Lock, Eye, EyeOff, Key, ClipboardList, Clock, Briefcase, ExternalLink, Activity, CheckCircle, AlertTriangle, Bot, Sparkles, MessageSquare, Trash2 } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 import { supabase } from '../lib/supabase';
 import TaskModal from '../components/projects/TaskModal';
@@ -24,12 +24,11 @@ interface Task {
 }
 
 const Account: React.FC = () => {
-    const { email, userRole, taskAssignee, fullName: contextFullName, avatarUrl: contextAvatarUrl, calComLink: contextCalComLink, refreshRole } = useUserRole();
+    const { email, userRole, taskAssignee, fullName: contextFullName, avatarUrl: contextAvatarUrl, refreshRole } = useUserRole();
 
     const canManageTasks = canAccess(userRole, '/projects');
     const canViewCalendar = canAccess(userRole, '/meetings');
     const [fullName, setFullName] = useState('');
-    const [calComLink, setCalComLink] = useState('');
     const [uploading, setUploading] = useState(false);
     const [saving, setSaving] = useState(false);
 
@@ -50,37 +49,14 @@ const Account: React.FC = () => {
     const [selectedTask, setSelectedTask] = useState<Task | undefined>(undefined);
     const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
 
-    // Meetings State
-    const [myBookings, setMyBookings] = useState<Booking[]>([]);
-    const [loadingBookings, setLoadingBookings] = useState(false);
-    const [calendarError, setCalendarError] = useState(false);
-
     // AI Agent State
     const [aiMessage, setAiMessage] = useState<AiFeedback | null>(null);
     const [loadingAiMessage, setLoadingAiMessage] = useState(false);
     const [isPersistent, setIsPersistent] = useState(false);
 
     useEffect(() => {
-        if (canViewCalendar) void fetchMyBookings();
-    }, [canViewCalendar]);
-
-    const fetchMyBookings = async () => {
-        if (!canViewCalendar) return;
-        setLoadingBookings(true);
-        setCalendarError(false);
-        try {
-            setMyBookings(await upcomingBookings());
-        } catch {
-            setCalendarError(true);
-        } finally {
-            setLoadingBookings(false);
-        }
-    };
-
-    useEffect(() => {
         if (contextFullName) setFullName(contextFullName);
-        if (contextCalComLink) setCalComLink(contextCalComLink);
-    }, [contextFullName, contextCalComLink]);
+    }, [contextFullName]);
 
     useEffect(() => {
         let cancelled = false;
@@ -167,18 +143,6 @@ const Account: React.FC = () => {
         }
     }
 
-    const handleCancelBooking = async (bookingUid: string) => {
-        if (!canViewCalendar || !confirm('Tem certeza que deseja cancelar esta reunião?')) return;
-        try {
-            await cancelBooking(bookingUid);
-            fetchMyBookings();
-            setMessage({ type: 'success', text: 'Reunião cancelada.' });
-        } catch (error: any) {
-            console.error('Error cancelling booking:', error);
-            setMessage({ type: 'error', text: 'Erro ao cancelar a reunião.' });
-        }
-    };
-
     const handleAvatarUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         try {
             setUploading(true);
@@ -242,7 +206,6 @@ const Account: React.FC = () => {
                 .update({
                     name: fullName,
                     full_name: fullName,
-                    cal_com_link: calComLink
                 })
                 .eq('email', email);
 
@@ -387,20 +350,6 @@ const Account: React.FC = () => {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1.5">Link do Cal.com / Username</label>
-                                    <input
-                                        type="text"
-                                        value={calComLink}
-                                        onChange={(e) => {
-                                            const val = e.target.value.replace(/^(https?:\/\/)?(www\.)?cal\.com\//, '').replace(/^\//, '');
-                                            setCalComLink(val);
-                                        }}
-                                        placeholder="Ex: andre-cardia/reuniao-da-equipe"
-                                        className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-2 focus:ring-brand-coral outline-none text-sm"
-                                    />
-                                    <p className="text-[10px] text-neutral-400 mt-1">Este link será usado para o botão "Agendar Reunião Interna".</p>
-                                </div>
-                                <div>
                                     <label className="block text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1.5">E-mail</label>
                                     <input
                                         type="text"
@@ -480,85 +429,8 @@ const Account: React.FC = () => {
                 {/* Right Column: Meetings & Tasks */}
                 <div className="lg:col-span-2 space-y-6">
 
-                    {/* Meetings Section */}
-                    {canViewCalendar && (
-                        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden">
-                            <div className="p-5 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center">
-                                <div className="flex items-center gap-3">
-                                    <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
-                                        <Calendar size={18} />
-                                    </div>
-                                    <div>
-                                        <h2 className="text-base font-bold text-neutral-900 dark:text-white">Agenda da Equipe</h2>
-                                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Todos os agendamentos</p>
-                                    </div>
-                                </div>
-                                <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">
-                                    {myBookings.length} agendadas
-                                </span>
-                            </div>
 
-                            <div className="p-5">
-                                {calendarError ? (
-                                    <p className="p-6 text-sm">Agenda indisponível. <button className="underline" onClick={fetchMyBookings}>Tentar novamente</button></p>
-                                ) : loadingBookings ? (
-                                    <div className="flex items-center justify-center text-neutral-400 gap-2 py-8">
-                                        <Loader2 className="animate-spin" size={18} /> Carregando agenda...
-                                    </div>
-                                ) : myBookings.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center text-neutral-400 gap-2 py-10">
-                                        <Calendar size={32} className="opacity-20" />
-                                        <p className="text-sm">Nenhuma reunião agendada.</p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {myBookings.map(booking => (
-                                            <div key={booking.id} className="flex items-center justify-between p-4 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-700 rounded-xl hover:border-brand-coral/40 transition-colors">
-                                                <div className="flex items-center gap-4">
-                                                    <div className="flex flex-col items-center justify-center w-12 h-12 bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm">
-                                                        <span className="text-[10px] font-bold text-neutral-400 uppercase">
-                                                            {new Date(booking.startTime).toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3)}
-                                                        </span>
-                                                        <span className="text-lg font-bold text-brand-coral leading-none">
-                                                            {new Date(booking.startTime).getDate()}
-                                                        </span>
-                                                    </div>
-                                                    <div>
-                                                        <h4 className="font-semibold text-neutral-800 dark:text-white text-sm">{booking.title}</h4>
-                                                        <div className="flex items-center gap-2 text-xs text-neutral-400 mt-0.5">
-                                                            <Clock size={11} />
-                                                            {new Date(booking.startTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} – {new Date(booking.endTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex items-center gap-2">
-                                                    {booking.meetingUrl && (
-                                                        <a
-                                                            href={booking.meetingUrl}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="p-2 bg-brand-coral/10 hover:bg-brand-coral text-brand-coral hover:text-white rounded-lg transition-colors"
-                                                            title="Entrar na Reunião"
-                                                        >
-                                                            <Video size={16} />
-                                                        </a>
-                                                    )}
-                                                    <button
-                                                        onClick={() => handleCancelBooking(booking.uid)}
-                                                        className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-lg transition-colors border border-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 dark:text-red-400 dark:border-red-900/30"
-                                                        title="Cancelar reunião"
-                                                    >
-                                                        <Trash2 size={16} />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
+                    {canViewCalendar && <AgendaSettings/>}
 
                     {/* AI Manager Section */}
                     {canManageTasks && (

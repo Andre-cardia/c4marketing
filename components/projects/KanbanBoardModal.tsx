@@ -10,6 +10,8 @@ interface Project {
     id: number;
     company_name: string;
     company_display_name?: string;
+    responsible_name?: string;
+    email?: string;
 }
 
 interface Task {
@@ -90,8 +92,6 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
     const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
     const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
     const [showBookingModal, setShowBookingModal] = useState(false);
-
-    const SHARED_CAL_LINK = 'grupo-c4/reuniao-grupo-c4';
 
     useEffect(() => {
         if (isOpen && project) {
@@ -351,8 +351,10 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
                 <BookingModal
                     isOpen={showBookingModal}
                     onClose={() => setShowBookingModal(false)}
-                    calLink={SHARED_CAL_LINK}
-                    companyName={displayCompanyName}
+                    projectId={project.id}
+                    company={displayCompanyName}
+                    name={project.responsible_name}
+                    email={project.email}
                 />
             </div>
         </div>

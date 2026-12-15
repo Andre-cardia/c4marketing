@@ -97,14 +97,20 @@ async function fixture(role, now = Date.now()) {
             }
             return route.fulfill({ headers, json: pathname.endsWith('/token') ? session : user });
         }
-        if (pathname === '/functions/v1/team-calendar') {
+        if (pathname === '/functions/v1/agenda') {
             state.reads.push('calendar');
-            assert.equal(request.postDataJSON().action, 'list');
-            return route.fulfill({ headers, json: { bookings: [{
-                id: 123, uid: 'booking-123', title: 'Reunião simulada', status: 'ACCEPTED',
-                startTime: new Date(Date.now() + 3600000).toISOString(),
-                endTime: new Date(Date.now() + 7200000).toISOString(), attendees: [], meetingUrl: '',
-            }] } });
+            const body = request.postDataJSON();
+            const host = { slug:'teste-c4', label:'Teste C4', enabled:true, duration:30, gap:15,
+                weekly:Array.from({length:7},()=>[540,1080]) };
+            const booking = { id:'test-123', version:1, subject:'Reunião simulada', mine:true, agenda_hosts:host,
+                guest_name:'Exemplo', guest_email:'teste@example.test', cancelled:!!state.cancelled,
+                start_at:new Date(now+3600000).toISOString(), end_at:new Date(now+5400000).toISOString() };
+            const json = { host, booking, bookings:[booking], nonce:'test-code',
+                slots:[body.date+'T12:00:00Z', body.date+'T13:00:00Z'] };
+            if (body.action==='cancel') state.cancelled=true;
+            if (body.action==='book' && (body.nonce!=='test-code' || body.code!=='123456')) state.errors.push('Código inválido');
+            (state.agenda ||= []).push(body);
+            return route.fulfill({ headers, json });
         }
         if (pathname.endsWith('/dashboard_task_indicators')) {
             state.reads.push('indicators');
@@ -115,6 +121,10 @@ async function fixture(role, now = Date.now()) {
         }
         const rows = {
             app_users: [{ ...user, full_name: 'Teste C4', name: 'Teste C4', role: state.role }],
+            chat_sessions_view: [{id:'session', title:'Teste C4',created_at:'2026-12-15T12:00:00Z'}],
+            crm_pipeline_stages: [{ id:'stage',key:'new_lead',name:'Contato',position:1 }],
+            crm_leads: [{ id:'33333333-3333-4333-8333-333333333333',name:'Contato C4',company_name:'Empresa C4',
+                email:'guest@example.test',stage_id:'stage',lead_temperature:'warm',whatsapp:'11990000000',opened_at:'2026-12-15T12:00:00Z' }],
             proposals: [{ id: 1, slug: 'teste', company_name: 'Proposta Exemplo', responsible_name: 'Teste', created_at: '2026-01-01' }],
             acceptances: [{ id: 7, proposal_id: 2, company_name: 'Projeto Exemplo', name: 'Teste', email: user.email,
                 contract_snapshot: { proposal: { services: ['traffic_management', 'Serviço adicional'] } },
@@ -188,10 +198,12 @@ async function check(role) {
                 await page.getByText('Ver Agenda Completa').click();
                 await text('Agenda da Equipe');
                 await text('Reunião simulada');
+                await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
                 assert.equal(page.url(), site + '/meetings');
                 await page.goto(site + '/agenda');
                 await text('Agenda da Equipe');
                 await text('Reunião simulada');
+                await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
                 assert.equal(page.url(), site + '/meetings');
                 state.populated = true;
                 state.reads.length = 0;
@@ -230,6 +242,23 @@ async function check(role) {
                 await text('Projeto Exemplo');
                 await count(page.getByText('Nova Proposta', { exact: true }), role === 'gestor', 'nova / lista');
                 await count(page.locator('a[href="/client/preview/7"]'), role !== 'comercial', 'prévia');
+                await page.goto(site + '/crm');
+                await text('Contato C4');
+                await page.locator('section').filter({hasText:'Detalhe do lead'}).getByRole('button',{name:'Agenda',exact:true}).click();
+                await page.getByRole('button',{name:'Agendar reunião'}).click();
+                await page.getByRole('button',{name:'09:00'}).click();
+                assert.equal(await page.getByLabel('E-mail do convidado').inputValue(),'guest@example.test');
+                await page.getByRole('button',{name:'Confirmar reunião'}).click();
+                await text('Reunião confirmada');
+                assert.equal(state.agenda.at(-1).leadId,'33333333-3333-4333-8333-333333333333');
+                if (role==='gestor') {
+                    await page.goto(site + '/brain');
+                    const input=page.getByPlaceholder('Pergunte ao Cérebro Corporativo...');
+                    await input.fill('Quais as próximas reuniões da equipe?');
+                    await input.press('Enter');
+                    await page.getByText(/Agenda da equipe na C4/).waitFor();
+                    assert.ok(state.agenda.some(a=>a.action==='brain' && a.team===true));
+                }
                 state.populated = false;
             }
             if (role !== 'cliente') {
@@ -237,8 +266,14 @@ async function check(role) {
                 await page.goto(site + '/account');
                 await text('Minha Conta');
                 await count(page.getByText('Minhas Tarefas', { exact: true }), projects.includes(role), 'minhas tarefas');
-                await count(page.getByText('Agenda da Equipe', { exact: true }), internal.includes(role), 'agenda da equipe');
-                if (internal.includes(role)) await text('Reunião simulada');
+                await count(page.getByText('Minha Agenda C4', { exact: true }), internal.includes(role), 'disponibilidade');
+                if (internal.includes(role)) {
+                    await text('Copiar link');
+                    if (role==='admin') {
+                        await page.getByText('Salvar disponibilidade').click();
+                        await text('Disponibilidade salva.');
+                    }
+                }
                 if (!projects.includes(role)) assert(!state.reads.includes('project_tasks'));
                 if (role === 'leitor') assert(!state.reads.includes('calendar'));
             }
@@ -315,6 +350,15 @@ async function checkDashboard() {
         await page.getByText('Quadro de Tarefas').waitFor();
         await page.waitForURL(site + '/projects?origem=teste');
         await page.getByText('15/12/2026', { exact: true }).first().waitFor();
+        await page.getByRole('button',{name:'Agendar',exact:true}).click();
+        await page.getByRole('button',{name:'Agendar reunião'}).click();
+        await page.getByRole('button',{name:'09:00'}).click();
+        await page.getByLabel('Nome do convidado').fill('Convidado');
+        await page.getByLabel('E-mail do convidado').fill('convidado@example.test');
+        await page.getByRole('button',{name:'Confirmar reunião'}).click();
+        await page.getByText('Reunião confirmada',{exact:true}).waitFor();
+        assert.equal(state.agenda.find(a=>a.action==='staffBook').projectId,7);
+        await page.getByRole('button',{name:'Fechar agenda'}).click();
         await page.getByRole('button', { name: 'Fechar Kanban' }).click();
         await page.reload();
         await page.getByText('Serviço adicional').waitFor();
@@ -370,8 +414,39 @@ async function checkSession() {
     }
 }
 
+async function checkAgenda() {
+    const {context,page,state} = await fixture(null);
+    const click = name=>page.getByRole('button',{name,exact:true}).click();
+    try {
+        await page.setViewportSize({width:390,height:844});
+        const url = site+'/agendar/teste-c4';
+        await page.goto(url);
+        await click('09:00');
+        await page.getByLabel('Nome do convidado').fill('Convidado');
+        await page.getByLabel('E-mail do convidado').fill('convidado@example.test');
+        await click('Receber código por e-mail');
+        await page.getByLabel('Código de 6 dígitos').fill('123456');
+        await click('Confirmar reunião');
+        await page.getByText('Reunião confirmada',{exact:true}).waitFor();
+        await page.goto(url+'#reserva=token-privado');
+        await click('Reagendar');
+        await click('Próximo dia');
+        await click('10:00');
+        await click('Confirmar novo horário');
+        await page.getByText('Reunião reagendada',{exact:true}).waitFor();
+        await click('Voltar à agenda');
+        page.once('dialog',d=>d.accept());
+        await click('Cancelar reunião');
+        await page.getByText('Reunião cancelada.',{exact:true}).waitFor();
+        assert.deepEqual(state.agenda.filter(a=>['book','move','cancel'].includes(a.action)).map(a=>a.action),['book','move','cancel']);
+        assert.deepEqual(state.errors,[]);
+        console.log('Reserva pública, código, reagendamento e cancelamento em tela móvel OK.');
+    } finally { await context.close(); }
+}
+
 const browser = await chromium.launch({ channel: existsSync(chromium.executablePath()) ? undefined : 'chrome' });
 try {
+    await checkAgenda();
     await checkDashboard();
     await checkSession();
     const results = await Promise.allSettled([...Object.keys(homes), null].map(check));

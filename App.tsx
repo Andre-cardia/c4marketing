@@ -8,6 +8,7 @@ import ResetPasswordHandler from './components/ResetPasswordHandler';
 
 const Home = lazy(() => import('./pages/Home'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const PublicAgenda = lazy(() => import('./pages/PublicAgenda'));
 const ProposalView = lazy(() => import('./pages/ProposalView'));
 const Users = lazy(() => import('./pages/Users'));
 const CreateProposal = lazy(() => import('./pages/CreateProposal'));
@@ -93,6 +94,7 @@ const App: React.FC = () => {
                 <Route path="/" element={<Home />} />
                 <Route path="/recover-password" element={<SetPassword />} />
                 <Route path="/update-password" element={<SetPassword />} />
+                <Route path="/agendar/:slug" element={<PublicAgenda />} />
                 <Route path="/p/:slug" element={<ProposalView />} />
                 <Route path="/p/:slug/contract" element={<ContractView />} />
                 <Route path="/contracts/:id" element={<ContractView />} />

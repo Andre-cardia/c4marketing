@@ -94,6 +94,8 @@ export function BrainChat({
                 sources: response.documents
             }]);
 
+            // A agenda é consultada em tempo real. Não indexar os assuntos das reservas.
+            if (response.meta?.source === 'agenda') return;
             if (activeSessionId) {
                 addChatMessage(activeSessionId, 'assistant', response.answer).catch(err => {
                     console.error('Failed to persist assistant message in widget session:', err);
