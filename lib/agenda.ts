@@ -49,7 +49,7 @@ type Result = {
     googleReady: boolean;
     slots: string[];
     bookings: Meeting[];
-    booking: Meeting;
+    booking: Meeting & { google_invite?: boolean; manage_token?: string };
     url: string;
     nonce: string;
 };

@@ -1,4 +1,4 @@
-// PostgreSQL isolado. Apenas o transporte PostgREST, Auth e SMTP são simulados.
+// PostgreSQL isolado. PostgREST, Auth, Google e SMTP simulados.
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { readFile } from 'node:fs/promises';
@@ -300,8 +300,112 @@ try {
     assert.equal(messages.length, totalSent);
     for (let i = 0; i < 2; i++) assert.ok((await call('code', guest)).nonce);
     assert.ok((await call('code', guest)).error);
+
+    // Exercita a função completa com o cliente Google real e apenas a rede simulada.
+    const { exchange, consent } = await vite.ssrLoadModule('/supabase/functions/agenda/google.ts');
+    Object.assign(config.google, { clientId: 'mock', secret: 'mock', encryptionKey: 'a'.repeat(32) });
+    const scope = new URL(consent(config.google, 'state')).searchParams.get('scope');
+    const guestMeet = { ...guest, email: 'meet@example.test' };
+    const meet = 'https://meet.google.com/abc-defg-hij';
+    const originalFetch = globalThis.fetch;
+    let mode = 'ready';
+    const events = new Map();
+    const invitations = [];
+    globalThis.fetch = async (url, init) => {
+        if (url.endsWith('/token')) return Response.json({ access_token: 't', refresh_token: 'r', scope });
+        if (url.endsWith('/userinfo'))
+            return Response.json({ verified_email: true, email: 'owner@example.test' });
+        if (url.endsWith('/freeBusy')) return Response.json({ calendars: { primary: { busy: [] } } });
+        if (init.method === 'DELETE') return new Response(null, { status: 204 });
+        const id = new URL(url).pathname.split('/').pop();
+        if (init.method === 'POST' || init.method === 'PATCH') {
+            if (mode === 'error') return new Response(null, { status: 503 });
+            const body = JSON.parse(init.body);
+            invitations.push({ url, body });
+            events.set(body.id || id, body);
+            return Response.json({ ...body, hangoutLink: mode === 'ready' ? meet : null });
+        }
+        return Response.json({ ...events.get(id), hangoutLink: mode === 'ready' ? meet : null });
+    };
+    try {
+        const credentials = await exchange(config.google, owner, 'test');
+        await rows('update agenda_hosts set google_token=$1,google_email=$2 where owner_id=$3', [
+            credentials.google_token,
+            credentials.google_email,
+            owner,
+        ]);
+        const [a, b, c, d, e] = (await call('staffSlots', { date }, owner)).slots;
+        const retry = async () => {
+            await rows('update agenda_bookings set retry_at=now() where guest_email=$1', [guestMeet.email]);
+            await tick();
+        };
+        const mailTo = () => messages.splice(0).map((m) => m.to);
+        const both = ['owner@example.test', guestMeet.email];
+        messages.length = 0;
+        const proof = await call('code', guestMeet);
+        const pin = messages.pop().text.match(/\d{6}/)[0];
+        const created = await call('book', { ...guestMeet, nonce: proof.nonce, code: pin, start: a });
+        assert.equal(created.booking.google_invite, true);
+        assert.equal(created.booking.notice_pending, false);
+        assert.equal(created.booking.meet_url, meet);
+        const privateToken = created.booking.manage_token;
+        assert.ok(privateToken && (await call('manage', { token: privateToken })).booking);
+        assert.equal(invitations.length, 1);
+        assert.match(invitations[0].url, /sendUpdates=all/);
+        assert.equal(invitations[0].body.attendees[0].email, guestMeet.email);
+        assert.ok(!JSON.stringify([invitations, messages]).includes(privateToken));
+        assert.deepEqual(mailTo(), ['owner@example.test']);
+        await retry();
+        assert.deepEqual(mailTo(), []);
+        const moved = await call('move', { token: privateToken, version: 1, start: b });
+        assert.equal(moved.booking.google_invite, false);
+        assert.equal(messages[1].title.startsWith('Reunião reagendada'), true);
+        assert.deepEqual(mailTo(), both);
+        await call('cancel', { token: privateToken, version: 2 });
+        assert.equal(messages[1].title.startsWith('Reunião cancelada'), true);
+        assert.deepEqual(mailTo(), both);
+
+        const staff = await call('staffBook', { ...guestMeet, start: a }, owner);
+        assert.equal(staff.booking.google_invite, true);
+        assert.ok(!('manage_token' in staff.booking) && !('google_event' in staff.booking));
+        assert.deepEqual(mailTo(), ['owner@example.test']);
+        await rows(
+            "update agenda_bookings set start_at=now()+interval '40 min' where guest_email=$1 and not cancelled",
+            [guestMeet.email],
+        );
+        await retry();
+        assert.ok(messages[1].title.startsWith('Lembrete') && messages[1].text.includes(meet));
+        assert.deepEqual(mailTo(), both);
+        await retry();
+        assert.deepEqual(mailTo(), []);
+
+        mode = 'pending';
+        const delayed = await call('staffBook', { ...guestMeet, start: c }, owner);
+        assert.equal(delayed.booking.notice_pending, true);
+        assert.deepEqual(mailTo(), []);
+        mode = 'ready';
+        await retry();
+        assert.deepEqual(mailTo(), ['owner@example.test']);
+        mode = 'pending';
+        await call('staffBook', { ...guestMeet, start: d }, owner);
+        assert.deepEqual(mailTo(), []);
+        await retry();
+        assert.deepEqual(mailTo(), both);
+        mode = 'error';
+        const failed = await call('staffBook', { ...guestMeet, start: e }, owner);
+        assert.equal(failed.booking.google_invite, false);
+        assert.ok(
+            messages[1].title.startsWith('Reunião confirmada') && messages[1].text.includes('#reserva='),
+        );
+        assert.deepEqual(mailTo(), both);
+        mode = 'ready';
+        await retry();
+        assert.deepEqual(mailTo(), []);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
     console.log(
-        'Agenda C4 OK • PostgreSQL, proteção de intervalos, perfis, código, reserva, vínculos, histórico, reagendamento, cancelamento e reenvio.',
+        'Agenda C4 OK • PostgreSQL, perfis, código, reserva, vínculos, histórico, reagendamento, cancelamento, lembrete e confirmação com e sem Meet.',
     );
 } finally {
     await vite.close();

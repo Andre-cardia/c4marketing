@@ -67,6 +67,22 @@ async function available(config: Config, host: Host, date: string, exclude?: str
     return slots(host, date, busy);
 }
 
+function googleConfirms(b: {
+    version: number;
+    cancelled: boolean;
+    google_event: string | null;
+    meet_url: string | null;
+    sync_pending: boolean;
+}) {
+    return (
+        b.version === 1 &&
+        !b.cancelled &&
+        !!b.google_event &&
+        !b.sync_pending &&
+        /^https:\/\/meet\.google\.com\/[^/\s]+/.test(b.meet_url || '')
+    );
+}
+
 // Uma tentativa por versão de cada reserva. Em falha, o agendador retoma após a concessão expirar.
 async function dispatch(config: Config, id: string) {
     const { db, mail, site } = config;
@@ -93,9 +109,12 @@ async function dispatch(config: Config, id: string) {
     };
     if (b.sync_pending && host.google_token) {
         try {
+            const creating = !b.google_event && b.version === 1 && !b.cancelled;
             const result = await (await connect(config.google, host)).sync(b);
             await save(result);
             Object.assign(b, result);
+            // O Google pode criar o evento antes de gerar o Meet. Aguarde só mais um ciclo.
+            if (creating && result.sync_pending && b.notice_pending) return;
         } catch {
             /* A reserva na C4 permanece válida. O próximo ciclo tentará sincronizar. */
         }
@@ -112,7 +131,10 @@ async function dispatch(config: Config, id: string) {
         await mail(recipient, ...meetingMail(b, host, site, 'host'));
         await save({ organizer_notified: true });
     }
-    await mail(b.guest_email, ...meetingMail(b, host, site, 'guest'));
+    // O convite do Google substitui apenas a confirmação inicial do convidado.
+    if (!b.notice_pending || !googleConfirms(b)) {
+        await mail(b.guest_email, ...meetingMail(b, host, site, 'guest'));
+    }
     await save({
         notice_pending: false,
         organizer_notified: false,
@@ -497,8 +519,28 @@ export async function serveAgenda(req: Request, config: Config): Promise<Respons
         // Se a releitura falhar após gravar, devolver o comprovante da própria mutação.
         const { id, ...initial } = saved.data as unknown as { id: string; [key: string]: unknown };
         await dispatch(config, id).catch(() => {});
-        const result = await bookings().select(receipt).eq('id', id).single();
-        return reply({ ok: true, booking: result.data || initial });
+        // Só quem acabou de validar o código da reserva pública pode receber o link privado aqui.
+        const detail = `${receipt},version,google_event` as const;
+        const { data } =
+            action === 'book'
+                ? await bookings().select(`${detail},manage_token`).eq('id', id).single()
+                : await bookings().select(detail).eq('id', id).single();
+        if (!data) return reply({ ok: true, booking: initial });
+        const { start_at, end_at, meet_url, notice_pending, cancelled, sync_pending } = data;
+        const showLink = action === 'book' && data.google_event && 'manage_token' in data;
+        return reply({
+            ok: true,
+            booking: {
+                start_at,
+                end_at,
+                meet_url,
+                notice_pending,
+                cancelled,
+                sync_pending,
+                google_invite: googleConfirms(data),
+                ...(showLink ? { manage_token: data.manage_token } : {}),
+            },
+        });
     } catch (e) {
         return reply({
             error: e instanceof UserError ? e.message : 'Não foi possível concluir a operação. Tente novamente.',

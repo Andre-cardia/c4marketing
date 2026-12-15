@@ -110,6 +110,9 @@ async function fixture(role, now = Date.now()) {
                 start_at:new Date(now+3600000).toISOString(), end_at:new Date(now+5400000).toISOString() };
             const json = { host, booking, bookings:[booking], nonce:'test-code',
                 slots:[body.date+'T12:00:00Z', body.date+'T13:00:00Z'] };
+            if (body.action==='book') Object.assign(booking, {
+                google_invite:true, meet_url:'https://meet.google.com/abc-defg-hij', manage_token:'token-privado'
+            });
             if (body.action==='cancel') state.cancelled=true;
             if (body.action==='book' && (body.nonce!=='test-code' || body.code!=='123456')) state.errors.push('Código inválido');
             (state.agenda ||= []).push(body);
@@ -435,8 +438,12 @@ async function checkAgenda() {
         await page.getByLabel('Código de 6 dígitos').fill('123456');
         await click('Confirmar reunião');
         await page.getByText('Reunião confirmada',{exact:true}).waitFor();
-        await page.goto(url+'#reserva=token-privado');
+        await page.getByText(/O Google Agenda envia o convite/).waitFor();
+        assert.equal(await page.getByText(/Enviamos a confirmação/).count(),0);
+        await page.getByRole('link',{name:'Gerenciar minha reserva'}).click();
+        assert.equal(page.url(),url+'#reserva=token-privado');
         await click('Reagendar');
+        assert.ok(state.agenda.some(a=>a.action==='manage' && a.token==='token-privado'));
         await click('Próximo dia');
         await click('10:00');
         await click('Confirmar novo horário');

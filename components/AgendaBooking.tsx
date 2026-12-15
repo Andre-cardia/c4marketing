@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CalendarCheck, Clock } from 'lucide-react';
 import { agenda, Context, dayKey, HostProfile, Meeting, timeOf, when } from '../lib/agenda';
 
@@ -35,7 +36,7 @@ export default function AgendaBooking({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [retry, setRetry] = useState(0);
-    const [result, setResult] = useState<Meeting>();
+    const [result, setResult] = useState<Awaited<ReturnType<typeof agenda>>['booking']>();
     useEffect(() => {
         let active = true;
         setLoading(true);
@@ -106,11 +107,30 @@ export default function AgendaBooking({
                     {when(result.start_at)} até {timeOf(result.end_at)} · Brasília
                 </p>
                 <p className="text-sm">
-                    {result.notice_pending
-                        ? 'O envio do e-mail está pendente. A reserva está salva.'
-                        : 'Enviamos a confirmação e o link para gerenciar a reserva ao convidado.'}
+                    {result.google_invite
+                        ? 'O Google Agenda envia o convite com o link do Meet para ' + email + '.'
+                        : result.notice_pending
+                          ? 'A reserva está salva. O envio dos avisos está pendente.'
+                          : 'Enviamos a confirmação e o link para gerenciar a reserva ao convidado.'}
                 </p>
+                {result.google_invite && result.notice_pending && !slug && (
+                    <p className="text-sm">O aviso interno da C4 está pendente.</p>
+                )}
                 {result.sync_pending && <p className="text-sm">O convite do Google está pendente.</p>}
+                {slug && !move && result.manage_token && (
+                    <div className="space-y-2 text-sm">
+                        <p>
+                            Guarde este link pessoal para reagendar ou cancelar. Ele não aparece no convite do
+                            Google.
+                        </p>
+                        <Link
+                            to={{ hash: 'reserva=' + encodeURIComponent(result.manage_token) }}
+                            className={secondary}
+                        >
+                            Gerenciar minha reserva
+                        </Link>
+                    </div>
+                )}
                 {result.meet_url && (
                     <a className={primary} href={result.meet_url} target="_blank" rel="noreferrer">
                         Abrir Google Meet
