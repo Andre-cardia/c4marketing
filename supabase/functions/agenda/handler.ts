@@ -1,3 +1,4 @@
+import { codeMail, meetingMail } from './mail.ts';
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { connect, consent, exchange, googleReady, type GoogleConfig } from './google.ts';
 import { slots, today, minute, day, validSchedule, type Host } from './slots.ts';
@@ -6,7 +7,7 @@ interface Config {
     db: SupabaseClient;
     site: string;
     google: GoogleConfig;
-    mail: (to: string, subject: string, text: string) => Promise<void>;
+    mail: (to: string, subject: string, text: string, html: string) => Promise<void>;
 }
 const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -28,12 +29,6 @@ const hash = async (value: string) => {
     return Array.from(new Uint8Array(h), (n) => n.toString(16).padStart(2, '0')).join('');
 };
 const publicProfile = (h: Host) => ({ label: h.label, slug: h.slug, duration: h.duration });
-const dateLabel = (instant: string) =>
-    new Date(instant).toLocaleString('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
-        dateStyle: 'short',
-        timeStyle: 'short',
-    });
 const fields =
     'id,owner_id,guest_name,guest_email,subject,start_at,end_at,cancelled,meet_url,sync_pending,notice_pending,project_id,lead_id,version';
 const conflict = 'Esse horário não está mais disponível. Escolha outro.';
@@ -110,38 +105,18 @@ async function dispatch(config: Config, id: string) {
     if (!b.notice_pending && !reminder) return;
     const current = await db.from('agenda_bookings').select('version').eq('id', id).single();
     if (current.data?.version !== b.version) return;
-    const title = b.cancelled
-        ? 'Reunião cancelada'
-        : !b.notice_pending
-          ? 'Lembrete de reunião'
-          : b.version === 1
-            ? 'Reunião confirmada'
-            : 'Reunião reagendada';
-    const details = [
-        title + ' • ' + b.subject,
-        host.label + ' • ' + dateLabel(b.start_at) + ' (Brasília)',
-        !b.cancelled && b.meet_url ? 'Google Meet ' + b.meet_url : '',
-        !b.cancelled && b.sync_pending ? 'O convite do Google está pendente.' : '',
-    ]
-        .filter(Boolean)
-        .join('\n');
     const organizer = await db.auth.admin.getUserById(b.owner_id);
     const recipient = organizer.data.user?.email;
     if (!recipient) throw new Error('Responsável indisponível');
     if (!b.organizer_notified) {
-        await mail(recipient, 'Agenda C4 • ' + title, details + '\n' + b.guest_name + ' • ' + b.guest_email);
+        await mail(recipient, ...meetingMail(b, host, site, 'host'));
         await save({ organizer_notified: true });
     }
-    const link = site + '/agendar/' + host.slug + '#reserva=' + b.manage_token;
-    await mail(
-        b.guest_email,
-        'Agenda C4 • ' + title,
-        details + (b.cancelled ? '' : '\n\nConsultar, reagendar ou cancelar\n' + link),
-    );
+    await mail(b.guest_email, ...meetingMail(b, host, site, 'guest'));
     await save({
         notice_pending: false,
         organizer_notified: false,
-        reminded: reminder || b.cancelled,
+        reminded: b.reminded || reminder || b.cancelled,
         retry_at: iso(Date.now() + 3 * minute),
     });
 }
@@ -440,13 +415,7 @@ export async function serveAgenda(req: Request, config: Config): Promise<Respons
             const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
             const nonce = crypto.randomUUID();
             await proof([host.owner_id, email, nonce, code].join(':'), host.owner_id);
-            await mail(
-                email,
-                'Agenda C4 • Código de confirmação',
-                'Seu código para confirmar a reunião é ' +
-                    code +
-                    '. Validade de 10 minutos. Se não fez esse pedido, ignore a mensagem.',
-            );
+            await mail(email, ...codeMail(code));
             return reply({ nonce });
         }
         if (booking)

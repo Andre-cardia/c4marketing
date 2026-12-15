@@ -1,3 +1,4 @@
+import { codeMail, meetingMail } from './mail.ts';
 import { connect, consent, exchange, googleReady } from './google.ts';
 import { slots, today, minute, day, validSchedule, type Host } from './slots.ts';
 import { serveAgenda } from './handler.ts';
@@ -174,4 +175,34 @@ Deno.test('Ações internas e fila exigem autenticação antes de qualquer consu
         const result = await (await serveAgenda(req, cfg)).json();
         check(result.error === (action === 'tick' ? 'Solicitação inválida.' : 'Entre no sistema para continuar.'));
     }
+});
+
+Deno.test('Avisos com horário de Brasília, HTML seguro e link privado exclusivo do convidado', () => {
+    const booking = {
+        guest_name: 'André <img src=x>',
+        guest_email: 'guest@example.test',
+        subject: 'Revisão & estratégia',
+        start_at: '2026-12-15T18:00:00Z',
+        end_at: '2026-12-15T18:30:00Z',
+        version: 1,
+        notice_pending: true,
+        sync_pending: false,
+        meet_url: 'https://meet.google.com/abc-test-cde',
+        cancelled: false,
+        manage_token: 'private-test',
+    };
+    const site = 'https://c4.test';
+    const [title, text, html] = meetingMail(booking, host, site, 'guest');
+    check(title.includes('Reunião confirmada') && title.includes('15/12/2026 às 15:00'));
+    check(text.includes('das 15:00 às 15:30') && html.includes('das 15:00 às 15:30'));
+    check(!html.includes('<img') && html.includes('&lt;img') && html.includes('Revisão &amp; estratégia'));
+    check(html.includes('href="https://c4.test/agendar/teste#reserva=private-test"'));
+    check(html.includes(booking.meet_url) && text.includes(booking.meet_url));
+    check(!meetingMail(booking, host, site, 'host').join('').includes(booking.manage_token));
+    const cancelled = meetingMail({ ...booking, cancelled: true }, host, site, 'guest').join('');
+    check(!cancelled.includes('href=') && !cancelled.includes(booking.manage_token));
+    check(meetingMail({ ...booking, version: 2 }, host, site, 'guest')[0].includes('reagendada'));
+    check(meetingMail({ ...booking, notice_pending: false }, host, site, 'guest')[0].includes('Lembrete'));
+    const [, plainCode, htmlCode] = codeMail('012345');
+    check(plainCode.includes('012345') && htmlCode.includes('012345') && !htmlCode.includes('href='));
 });
