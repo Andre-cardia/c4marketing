@@ -20,7 +20,7 @@ This platform enables the **C4 Marketing** team to streamline their operational 
 - **Frontend**: React 19 + TypeScript + Vite
 - **Backend-as-a-Service**: Supabase (PostgreSQL, Auth, Storage)
 - **Styling**: Vanilla CSS (Custom Design System)
-- **Integrations**: Cal.com SDK, Lucide Icons
+- **Integrations**: Agenda C4, Google Calendar e Meet, Lucide Icons
 
 ## 📚 Documentação Técnica
 

@@ -50,7 +50,7 @@ Displays collected access information (URLs, credentials, notes) for projects li
 
 ### `BookingModal.tsx`
 
-A wrapper for the Cal.com embed, allowing users to schedule meetings directly within the application.
+Opens the Agenda C4 panel in a dialog with the selected lead or project so users can schedule and review related meetings.
 
 ## Styling System
 

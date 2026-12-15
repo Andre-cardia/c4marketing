@@ -13,7 +13,7 @@ The application is a Project and Proposal Management system built for C4 Marketi
 - **Backend**: [Supabase](https://supabase.com/) (PostgreSQL + Auth + Storage)
 - **Deployment**: [Vercel](https://vercel.com/)
 - **Integrations**:
-  - **Cal.com**: For meeting scheduling.
+  - **Agenda C4**: Meeting scheduling with optional Google Calendar and Meet integration.
   - **Lucide React**: For icons.
 
 ## High-Level Flow
@@ -24,7 +24,9 @@ graph TD
     Frontend --> Auth[Supabase Auth]
     Frontend --> DB[(Supabase PostgreSQL)]
     Frontend --> Storage[Supabase Storage]
-    Frontend --> Cal[Cal.com API]
+    Frontend --> Agenda[Agenda C4 Edge Function]
+    Agenda --> DB
+    Agenda --> Google[Google Calendar API]
     
     subgraph "Internal Systems"
         Auth

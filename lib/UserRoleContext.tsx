@@ -8,11 +8,10 @@ interface Profile {
     taskAssignee: string | null;
     avatarUrl: string | null;
     email: string | null;
-    calComLink: string | null;
 }
 
 const emptyProfile: Profile = {
-    userRole: null, fullName: null, taskAssignee: null, avatarUrl: null, email: null, calComLink: null,
+    userRole: null, fullName: null, taskAssignee: null, avatarUrl: null, email: null,
 };
 
 interface UserRoleContextType extends Profile {
@@ -88,7 +87,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
 
             const { data, error } = await supabase.from('app_users')
-                .select('role, name, full_name, avatar_url, cal_com_link')
+                .select('role, name, full_name, avatar_url')
                 .eq('email', user.email)
                 .single();
             if (!current()) return;
@@ -102,7 +101,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setProfile({
                 userRole: data.role, fullName: data.full_name, avatarUrl: data.avatar_url,
                 taskAssignee: data.name || data.full_name,
-                email: user.email, calComLink: data.cal_com_link,
+                email: user.email,
             });
             setAccessError(null);
             void logAccess(user.id, user.email);

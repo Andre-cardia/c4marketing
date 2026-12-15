@@ -19,13 +19,10 @@ Os prazos representam dias de calendário. Entregas em sete dias considera hoje 
 
 ## Dependências de publicação
 
-1. A função Supabase `team-calendar` depende de `CALCOM_API_KEY` nos segredos do projeto, além das variáveis do próprio Supabase. A credencial anterior esteve no código público. Usar uma nova e revogar a anterior na transição. Nunca usar prefixo `VITE_` para esse segredo.
-2. Conferir a função em homologação com uma sessão autorizada e outra sem acesso. Ela usa o perfil confirmado por `commercial_actor()` e a conta compartilhada da C4. Os quatro perfis com agenda conservam as ações de consulta e cancelamento. A criação pelo botão da Agenda permanece disponível ao gestor.
-3. A migração [dashboard_task_access](../supabase/migrations/20261215132416_dashboard_task_access.sql) depende de `commercial_actor()`, das tabelas de tarefas e acessos e da função de telemetria preexistente. Coordenar a aplicação com a publicação do site. A versão anterior do painel não consulta os novos totais do Comercial.
-4. Confirmar no domínio que a agenda retorna reuniões ou uma lista vazia válida e que os perfis restritos não carregam detalhes. A reversão não deve reintroduzir o código antigo com a chave exposta.
-
-O adaptador usa [consulta de reservas](https://cal.com/docs/api-reference/v2/bookings/get-all-bookings) e [cancelamento](https://cal.com/docs/api-reference/v2/bookings/cancel-a-booking) do Cal.com. A lista tem até 100 reuniões futuras. O servidor confere se a reunião pertence à lista da equipe antes de enviar o cancelamento.
+1. Confira a [configuração da Agenda C4](agenda_c4.md) e teste a disponibilidade de cada titular. Gestor, admin, operacional e comercial podem agendar reuniões. A visualização de toda a equipe fica disponível ao gestor.
+2. A migração [dashboard_task_access](../supabase/migrations/20261215132416_dashboard_task_access.sql) depende de `commercial_actor()`, das tabelas de tarefas e acessos e da função de telemetria preexistente. Coordenar a aplicação com a publicação do site. A versão anterior do painel não consulta os novos totais do Comercial.
+3. Confirme no domínio que a agenda retorna reuniões ou uma lista vazia válida e que os perfis restritos não carregam detalhes.
 
 ## Verificação local
 
-Após `npm ci` em Node 20, rode `npm run typecheck`, `npm run check:tasks`, `npm run check:access`, `npm run check:calendar`, `npm run check:navigation` e `npm run build`. Os testes de calendário usam Deno. O teste de navegação usa Chrome ou Chromium do Playwright. O teste de banco usa PostgreSQL em memória com perfis sintéticos e as políticas carregadas do repositório. Não requer acesso à produção.
+Após `npm ci` em Node 20, rode `npm run typecheck`, `npm run check:tasks`, `npm run check:access`, `npm run check:agenda`, `npm run check:navigation` e `npm run build`. Os testes de calendário usam Deno. O teste de navegação usa Chrome ou Chromium do Playwright. O teste de banco usa PostgreSQL em memória com perfis sintéticos e as políticas carregadas do repositório. Não requer acesso à produção.

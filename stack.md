@@ -10,7 +10,7 @@ A stack tecnológica utilizada para criar esta aplicação é moderna e focada e
 *   **Estilização:** **Vanilla CSS** - A aplicação utiliza CSS puro para garantir flexibilidade e controle total sobre o design premium.
 *   **Ícones:** [Lucide React](https://lucide.dev/) - Biblioteca de ícones moderna e leve.
 *   **Integrações:**
-    *   **Cal.com SDK:** Utilizado para a integração de agendamentos e calendários.
+    *   **Agenda C4** com integração opcional ao Google Calendar e ao Google Meet por usuário.
     *   **jsPDF & html2canvas:** Para geração dinâmica de documentos PDF e relatórios.
     *   **React Markdown:** Para renderização de conteúdos em formato Markdown.
 

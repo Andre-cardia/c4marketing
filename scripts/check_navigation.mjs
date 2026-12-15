@@ -73,7 +73,11 @@ async function fixture(role, now = Date.now()) {
     await context.routeWebSocket('**/*', () => {});
     await context.route('**/*', async route => {
         const request = route.request();
-        const { origin, pathname } = new URL(request.url());
+        const { origin, pathname, hostname } = new URL(request.url());
+        if (/(^|\.)cal\.com$/.test(hostname) || pathname === '/functions/v1/team-calendar') {
+            state.errors.push('Acesso à agenda descontinuada');
+            return route.abort();
+        }
         if (origin === site) {
             const file = assets.get(request.isNavigationRequest() ? '/index.html' : pathname);
             if (!file) return route.fulfill({ status: 204 });
@@ -86,7 +90,6 @@ async function fixture(role, now = Date.now()) {
         if (origin === 'https://cdn.tailwindcss.com') {
             return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind = {};' });
         }
-        if (origin === 'https://api.cal.com') state.errors.push('Consulta direta ao Cal.com');
         if (origin !== api) return route.abort();
         const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -200,9 +203,10 @@ async function check(role) {
                 await text('Reunião simulada');
                 await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
                 assert.equal(page.url(), site + '/meetings');
-                await page.getByText('Reservas da agenda anterior', {exact:true}).click();
-                await text('Agenda anterior · Cal.com');
-                await count(page.getByText('Consultar reservas anteriores no Cal.com'), false, 'API legada desativada');
+                await count(page.getByRole('button', { name: 'Agendar reunião' }), true, 'agendamento nativo');
+                await count(page.locator('a[href="/account#disponibilidade"]'), true, 'disponibilidade do titular');
+                await count(page.getByText(/agenda anterior|cal\.com/i), false, 'sem agenda externa');
+                await count(page.locator('a[href*="cal.com"],iframe[src*="cal.com"]'), false, 'sem link ou widget externo');
                 await page.goto(site + '/agenda');
                 await text('Agenda C4');
                 await text('Reunião simulada');
