@@ -15,21 +15,24 @@ const google = {
     encryptionKey: env('C4_AGENDA_ENCRYPTION_KEY'),
     redirect: endpoint,
 };
-const port = Number(env('C4_SMTP_PORT') || 465);
-const user = env('C4_SMTP_USER');
+// A Agenda usa uma caixa própria, inclusive para os códigos de confirmação.
+const host = env('C4_AGENDA_SMTP_HOST');
+const port = Number(env('C4_AGENDA_SMTP_PORT') || 465);
+const pass = env('C4_AGENDA_SMTP_PASSWORD');
+const user = env('C4_AGENDA_SMTP_USER');
 const site = env('C4_AGENDA_ORIGIN') || 'https://sistema.c4marketing.com.br';
 const transport = nodemailer.createTransport({
     name: new URL(site).hostname,
-    host: env('C4_SMTP_HOST'),
+    host,
     port,
     secure: port === 465,
     requireTLS: true,
-    auth: { user, pass: env('C4_SMTP_PASSWORD') },
+    auth: { user, pass },
     connectionTimeout: 8000,
     socketTimeout: 12000,
 });
 const mail = async (to: string, subject: string, text: string, html: string) => {
-    if (!user || !env('C4_SMTP_HOST') || !env('C4_SMTP_PASSWORD')) throw new Error('SMTP ausente');
+    if (!user || !host || !pass) throw new Error('SMTP da agenda ausente');
     await transport.sendMail({
         from: { name: senderName, address: user },
         to,
