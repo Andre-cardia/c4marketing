@@ -1,34 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
-import { Calendar, Clock, User, Video, ExternalLink, Loader2, RefreshCw, Plus, X, Trash2 } from 'lucide-react';
+import { type Booking, upcomingBookings, cancelBooking } from '../lib/teamCalendar';
+import { Calendar, Clock, User, Video, Loader2, RefreshCw, Plus, X, Trash2 } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
-import Cal, { getCalApi } from "@calcom/embed-react";
-import BookingModal from '../components/projects/BookingModal';
-
-interface Booking {
-    id: number;
-    uid: string;
-    title: string;
-    description: string;
-    startTime: string;
-    endTime: string;
-    attendees: {
-        name: string;
-        email: string;
-        timeZone: string;
-    }[];
-    status: string;
-    meetingUrl: string;
-}
+import Cal from "@calcom/embed-react";
 
 const Meetings: React.FC = () => {
-    const { userRole, loading: roleLoading, calComLink } = useUserRole();
+    const { userRole, loading: roleLoading } = useUserRole();
     const [isSchedulingModalOpen, setIsSchedulingModalOpen] = useState(false);
     const [bookings, setBookings] = useState<Booking[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const API_KEY = 'cal_live_dce1007edad18303ba5dedbb992d83e6';
     const cleanCalLink = "grupo-c4/reuniao-grupo-c4";
 
     useEffect(() => {
@@ -43,24 +25,7 @@ const Meetings: React.FC = () => {
         if (!confirm('Tem certeza que deseja cancelar esta reunião?')) return;
 
         try {
-            const response = await fetch(`https://api.cal.com/v2/bookings/${bookingUid}/cancel`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${API_KEY}`,
-                    'Content-Type': 'application/json',
-                    'cal-api-version': '2024-08-13'
-                },
-                body: JSON.stringify({
-                    cancellationReason: 'Cancelado pelo sistema C4'
-                })
-            });
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null);
-                console.error('Cancel error response:', errorData);
-                throw new Error('Falha ao cancelar agendamento');
-            }
-
+            await cancelBooking(bookingUid);
             fetchBookings();
         } catch (err) {
             console.error('Error cancelling booking:', err);
@@ -72,37 +37,7 @@ const Meetings: React.FC = () => {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`https://api.cal.com/v2/bookings?status=upcoming&limit=100`, {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${API_KEY}`,
-                    'Content-Type': 'application/json'
-                },
-                cache: 'no-store'
-            });
-
-            if (!response.ok) {
-                throw new Error('Falha ao carregar agendamentos do Cal.com');
-            }
-
-            const data = await response.json();
-            let bookingsArray: any[] = [];
-            if (data.data && Array.isArray(data.data)) {
-                bookingsArray = data.data;
-            } else if (data.data && data.data.bookings && Array.isArray(data.data.bookings)) {
-                bookingsArray = data.data.bookings;
-            }
-
-            if (bookingsArray.length > 0) {
-                const mappedBookings = bookingsArray.map((b: any) => ({
-                    ...b,
-                    meetingUrl: b.metadata?.videoCallUrl || b.references?.find((r: any) => r.meetingUrl)?.meetingUrl || b.location
-                }));
-                setBookings(mappedBookings);
-            } else {
-                setBookings([]);
-            }
-
+            setBookings(await upcomingBookings());
         } catch (err: any) {
             console.error('Error fetching bookings:', err);
             setError('Erro ao carregar a agenda. Verifique sua conexão.');

@@ -5,13 +5,14 @@ import { isUserRole, type UserRole } from './navigation';
 interface Profile {
     userRole: UserRole | null;
     fullName: string | null;
+    taskAssignee: string | null;
     avatarUrl: string | null;
     email: string | null;
     calComLink: string | null;
 }
 
 const emptyProfile: Profile = {
-    userRole: null, fullName: null, avatarUrl: null, email: null, calComLink: null,
+    userRole: null, fullName: null, taskAssignee: null, avatarUrl: null, email: null, calComLink: null,
 };
 
 interface UserRoleContextType extends Profile {
@@ -33,19 +34,21 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const logAccess = async (userId: string, userEmail: string) => {
         const THROTTLE_MINUTES = 15;
         const lastLogKey = `lastAccessLog_${userId}`;
-        const lastLogTime = localStorage.getItem(lastLogKey);
+        const saved = localStorage.getItem(lastLogKey);
+        // Versões anteriores do painel também gravavam esse instante em ISO.
+        const lastLogTime = saved ? Number(saved) || Date.parse(saved) : 0;
         const now = new Date().getTime();
 
-        if (lastLogTime && (now - parseInt(lastLogTime)) < THROTTLE_MINUTES * 60 * 1000) {
+        if (lastLogTime && (now - lastLogTime) < THROTTLE_MINUTES * 60 * 1000) {
             return; // Skip if logged recently
         }
 
         try {
-            await supabase.from('access_logs').insert({
+            const { error } = await supabase.from('access_logs').insert({
                 user_id: userId,
                 user_email: userEmail
             });
-            localStorage.setItem(lastLogKey, now.toString());
+            if (!error) localStorage.setItem(lastLogKey, now.toString());
         } catch (error) {
             console.error('Error logging access:', error);
         }
@@ -85,7 +88,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
 
             const { data, error } = await supabase.from('app_users')
-                .select('role, full_name, avatar_url, cal_com_link')
+                .select('role, name, full_name, avatar_url, cal_com_link')
                 .eq('email', user.email)
                 .single();
             if (!current()) return;
@@ -98,6 +101,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             identity.current = user.id;
             setProfile({
                 userRole: data.role, fullName: data.full_name, avatarUrl: data.avatar_url,
+                taskAssignee: data.name || data.full_name,
                 email: user.email, calComLink: data.cal_com_link,
             });
             setAccessError(null);

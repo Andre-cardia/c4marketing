@@ -1,3 +1,6 @@
+import { canAccess } from '../lib/navigation';
+import { type Booking, upcomingBookings, cancelBooking } from '../lib/teamCalendar';
+import { activeStatuses, formatDeadline, isAssignedTo, isOverdue } from '../lib/taskMetrics';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Camera, Save, User, Mail, Shield, AlertCircle, Loader2, Lock, Eye, EyeOff, Key, ClipboardList, Clock, Briefcase, ExternalLink, Activity, CheckCircle, AlertTriangle, Calendar, Video, Bot, Sparkles, MessageSquare, Trash2 } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
@@ -20,25 +23,11 @@ interface Task {
     project_name?: string;
 }
 
-interface Booking {
-    id: number;
-    uid: string;
-    title: string;
-    description: string;
-    startTime: string;
-    endTime: string;
-    attendees: {
-        name: string;
-        email: string;
-        timeZone: string;
-    }[];
-    status: string;
-    meetingUrl: string;
-}
-
 const Account: React.FC = () => {
-    const { email, userRole, fullName: contextFullName, avatarUrl: contextAvatarUrl, calComLink: contextCalComLink, refreshRole } = useUserRole();
+    const { email, userRole, taskAssignee, fullName: contextFullName, avatarUrl: contextAvatarUrl, calComLink: contextCalComLink, refreshRole } = useUserRole();
 
+    const canManageTasks = canAccess(userRole, '/projects');
+    const canViewCalendar = canAccess(userRole, '/meetings');
     const [fullName, setFullName] = useState('');
     const [calComLink, setCalComLink] = useState('');
     const [uploading, setUploading] = useState(false);
@@ -55,6 +44,8 @@ const Account: React.FC = () => {
     // Tasks State
     const [myTasks, setMyTasks] = useState<Task[]>([]);
     const [loadingTasks, setLoadingTasks] = useState(false);
+    const [tasksFailed, setTasksFailed] = useState(false);
+    const [taskRevision, setTaskRevision] = useState(0);
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [selectedTask, setSelectedTask] = useState<Task | undefined>(undefined);
     const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
@@ -62,7 +53,7 @@ const Account: React.FC = () => {
     // Meetings State
     const [myBookings, setMyBookings] = useState<Booking[]>([]);
     const [loadingBookings, setLoadingBookings] = useState(false);
-    const API_KEY = 'cal_live_dce1007edad18303ba5dedbb992d83e6';
+    const [calendarError, setCalendarError] = useState(false);
 
     // AI Agent State
     const [aiMessage, setAiMessage] = useState<AiFeedback | null>(null);
@@ -70,47 +61,17 @@ const Account: React.FC = () => {
     const [isPersistent, setIsPersistent] = useState(false);
 
     useEffect(() => {
-        fetchMyBookings();
-    }, []);
+        if (canViewCalendar) void fetchMyBookings();
+    }, [canViewCalendar]);
 
     const fetchMyBookings = async () => {
+        if (!canViewCalendar) return;
         setLoadingBookings(true);
+        setCalendarError(false);
         try {
-            const url = `https://api.cal.com/v2/bookings?status=upcoming&limit=100`;
-            const response = await fetch(url, {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${API_KEY}`,
-                    'Content-Type': 'application/json'
-                },
-                cache: 'no-store'
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-
-                // Check for different API response structures
-                let bookingsArray: any[] = [];
-
-                if (data.data && Array.isArray(data.data)) {
-                    bookingsArray = data.data;
-                } else if (data.data && data.data.bookings && Array.isArray(data.data.bookings)) {
-                    // Correctly handle the nested structure seen in logs
-                    bookingsArray = data.data.bookings;
-                }
-
-                if (bookingsArray.length > 0) {
-                    const mappedBookings = bookingsArray.map((b: any) => ({
-                        ...b,
-                        ...b,
-                        meetingUrl: b.metadata?.videoCallUrl || b.references?.find((r: any) => r.meetingUrl)?.meetingUrl || b.location,
-                        uid: b.uid
-                    }));
-                    setMyBookings(mappedBookings);
-                }
-            }
-        } catch (error: any) {
-            console.error('Error fetching bookings:', error);
+            setMyBookings(await upcomingBookings());
+        } catch {
+            setCalendarError(true);
         } finally {
             setLoadingBookings(false);
         }
@@ -122,13 +83,41 @@ const Account: React.FC = () => {
     }, [contextFullName, contextCalComLink]);
 
     useEffect(() => {
-        if (contextFullName) {
-            fetchMyTasks(contextFullName);
-        }
-    }, [contextFullName]);
+        let cancelled = false;
+        setMyTasks([]);
+        setTasksFailed(false);
+        setLoadingTasks(false);
+        if (!canManageTasks || !taskAssignee) return;
+        const load = async () => {
+            setLoadingTasks(true);
+            const { data, error } = await supabase.from('project_tasks')
+                .select('*')
+                .eq('assignee', taskAssignee)
+                .in('status', activeStatuses)
+                .order('due_date', { ascending: true });
+            if (cancelled) return;
+            if (error || !data) throw error;
+            const assigned = data.filter(task =>
+                activeStatuses.includes(task.status) && isAssignedTo(task.assignee, taskAssignee));
+            if (!assigned.length) return;
+            const projects = await supabase.from('acceptances').select('id, company_name, company_alias, status')
+                .eq('status', 'Ativo').in('id', [...new Set(assigned.map(task => task.project_id))]);
+            if (cancelled) return;
+            if (projects.error || !projects.data) throw projects.error;
+            const names = new Map(projects.data.filter(project => project.status === 'Ativo')
+                .map(project => [project.id, getCompanyDisplayName(project.company_name, project.company_alias)]));
+            setMyTasks(assigned.filter(task => names.has(task.project_id)).map(task => ({
+                ...task, project_name: names.get(task.project_id),
+            })));
+        };
+        void load()
+            .catch(() => { if (!cancelled) setTasksFailed(true); })
+            .finally(() => { if (!cancelled) setLoadingTasks(false); });
+        return () => { cancelled = true; };
+    }, [canManageTasks, taskAssignee, taskRevision]);
 
     const initAiFeedback = useCallback(async (shouldForceNew = false) => {
-        if (!email || !contextFullName) return;
+        if (!canManageTasks || !email || !contextFullName) return;
 
         setLoadingAiMessage(true);
         try {
@@ -154,13 +143,13 @@ const Account: React.FC = () => {
         } finally {
             setLoadingAiMessage(false);
         }
-    }, [email, contextFullName]);
+    }, [canManageTasks, email, contextFullName]);
 
     useEffect(() => {
-        if (email && contextFullName) {
+        if (canManageTasks && email && contextFullName) {
             initAiFeedback();
         }
-    }, [initAiFeedback, email, contextFullName]);
+    }, [canManageTasks, initAiFeedback, email, contextFullName]);
 
     const handleMarkRead = async () => {
         if (!aiMessage) return;
@@ -179,80 +168,14 @@ const Account: React.FC = () => {
     }
 
     const handleCancelBooking = async (bookingUid: string) => {
-        if (!confirm('Tem certeza que deseja excluir este agendamento? Ao fazer isso, você negará automaticamente a participação.')) return;
-
+        if (!canViewCalendar || !confirm('Tem certeza que deseja cancelar esta reunião?')) return;
         try {
-            const response = await fetch(`https://api.cal.com/v2/bookings/${bookingUid}/cancel`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${API_KEY}`,
-                    'Content-Type': 'application/json',
-                    'cal-api-version': '2024-08-13'
-                },
-                body: JSON.stringify({
-                    cancellationReason: 'Cancelado pelo usuário via Painel Admin'
-                })
-            });
-
-            if (!response.ok) {
-                throw new Error('Falha ao cancelar agendamento');
-            }
-
+            await cancelBooking(bookingUid);
             fetchMyBookings();
-            setMessage({ type: 'success', text: 'Agendamento excluído com sucesso!' });
+            setMessage({ type: 'success', text: 'Reunião cancelada.' });
         } catch (error: any) {
             console.error('Error cancelling booking:', error);
-            setMessage({ type: 'error', text: 'Erro ao excluir agendamento.' });
-        }
-    };
-
-    const normalizeString = (str: string | undefined | null) => {
-        if (!str) return '';
-        return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-    };
-
-    const fetchMyTasks = async (userName: string) => {
-        setLoadingTasks(true);
-        try {
-            // 1. Fetch Acceptances (Projects) for name mapping
-            const { data: projectsData } = await supabase.from('acceptances').select('id, company_name, company_alias');
-            const projectsMap = new Map(
-                projectsData?.map((p: any) => [p.id, getCompanyDisplayName(p.company_name, p.company_alias)]) || []
-            );
-
-            // 2. Fetch Pending Tasks
-            const { data: tasksData, error } = await supabase
-                .from('project_tasks')
-                .select('*')
-                .neq('status', 'done')
-                .order('due_date', { ascending: true });
-
-            if (tasksData) {
-                const targetName = normalizeString(userName);
-
-                const userTasks = tasksData.filter((t: any) => {
-                    const assigneeName = normalizeString(t.assignee);
-                    if (!assigneeName || !targetName) return false;
-                    return assigneeName === targetName ||
-                        assigneeName.includes(targetName) ||
-                        targetName.includes(assigneeName);
-                });
-
-                const enrichedTasks = userTasks.map((t: any) => ({
-                    ...t,
-                    description: t.description || '',
-                    assignee: t.assignee || '',
-                    status: t.status as any,
-                    priority: t.priority as any,
-                    project_name: projectsMap.get(t.project_id) || 'Projeto Desconhecido'
-                }));
-
-                setMyTasks(enrichedTasks);
-            }
-        } catch (error) {
-            console.error('Error fetching tasks', error);
-        } finally {
-            setLoadingTasks(false);
+            setMessage({ type: 'error', text: 'Erro ao cancelar a reunião.' });
         }
     };
 
@@ -326,8 +249,6 @@ const Account: React.FC = () => {
             if (error) throw error;
 
             await refreshRole();
-            // Refetch tasks with new name if needed
-            if (fullName) fetchMyTasks(fullName);
 
             setMessage({ type: 'success', text: 'Perfil atualizado com sucesso!' });
 
@@ -390,7 +311,7 @@ const Account: React.FC = () => {
 
     const handleTaskSaved = () => {
         if (fullName) {
-            fetchMyTasks(fullName); // Refresh list
+            setTaskRevision(current => current + 1);
             // Refresh AI feedback forcing a new generation because context changed
             initAiFeedback(true);
         }
@@ -422,7 +343,7 @@ const Account: React.FC = () => {
         <div className="space-y-8">
             <h1 className="text-2xl font-bold text-neutral-900 dark:text-white mb-8">Minha Conta</h1>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className={canViewCalendar ? "grid grid-cols-1 lg:grid-cols-3 gap-8" : "max-w-xl mx-auto"}>
 
                 {/* Left Column: Profile & Password */}
                 <div className="space-y-6">
@@ -560,221 +481,233 @@ const Account: React.FC = () => {
                 <div className="lg:col-span-2 space-y-6">
 
                     {/* Meetings Section */}
-                    <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden">
-                        <div className="p-5 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
-                                    <Calendar size={18} />
+                    {canViewCalendar && (
+                        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden">
+                            <div className="p-5 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
+                                        <Calendar size={18} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-base font-bold text-neutral-900 dark:text-white">Agenda da Equipe</h2>
+                                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Todos os agendamentos</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h2 className="text-base font-bold text-neutral-900 dark:text-white">Agenda (c4storage1)</h2>
-                                    <p className="text-xs text-neutral-500 dark:text-neutral-400">Todos os agendamentos</p>
-                                </div>
+                                <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">
+                                    {myBookings.length} agendadas
+                                </span>
                             </div>
-                            <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">
-                                {myBookings.length} agendadas
-                            </span>
-                        </div>
 
-                        <div className="p-5">
-                            {loadingBookings ? (
-                                <div className="flex items-center justify-center text-neutral-400 gap-2 py-8">
-                                    <Loader2 className="animate-spin" size={18} /> Carregando agenda...
-                                </div>
-                            ) : myBookings.length === 0 ? (
-                                <div className="flex flex-col items-center justify-center text-neutral-400 gap-2 py-10">
-                                    <Calendar size={32} className="opacity-20" />
-                                    <p className="text-sm">Nenhuma reunião encontrada para seu e-mail.</p>
-                                </div>
-                            ) : (
-                                <div className="space-y-2">
-                                    {myBookings.map(booking => (
-                                        <div key={booking.id} className="flex items-center justify-between p-4 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-700 rounded-xl hover:border-brand-coral/40 transition-colors">
-                                            <div className="flex items-center gap-4">
-                                                <div className="flex flex-col items-center justify-center w-12 h-12 bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm">
-                                                    <span className="text-[10px] font-bold text-neutral-400 uppercase">
-                                                        {new Date(booking.startTime).toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3)}
-                                                    </span>
-                                                    <span className="text-lg font-bold text-brand-coral leading-none">
-                                                        {new Date(booking.startTime).getDate()}
-                                                    </span>
-                                                </div>
-                                                <div>
-                                                    <h4 className="font-semibold text-neutral-800 dark:text-white text-sm">{booking.title}</h4>
-                                                    <div className="flex items-center gap-2 text-xs text-neutral-400 mt-0.5">
-                                                        <Clock size={11} />
-                                                        {new Date(booking.startTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} – {new Date(booking.endTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                            <div className="p-5">
+                                {calendarError ? (
+                                    <p className="p-6 text-sm">Agenda indisponível. <button className="underline" onClick={fetchMyBookings}>Tentar novamente</button></p>
+                                ) : loadingBookings ? (
+                                    <div className="flex items-center justify-center text-neutral-400 gap-2 py-8">
+                                        <Loader2 className="animate-spin" size={18} /> Carregando agenda...
+                                    </div>
+                                ) : myBookings.length === 0 ? (
+                                    <div className="flex flex-col items-center justify-center text-neutral-400 gap-2 py-10">
+                                        <Calendar size={32} className="opacity-20" />
+                                        <p className="text-sm">Nenhuma reunião agendada.</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {myBookings.map(booking => (
+                                            <div key={booking.id} className="flex items-center justify-between p-4 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-700 rounded-xl hover:border-brand-coral/40 transition-colors">
+                                                <div className="flex items-center gap-4">
+                                                    <div className="flex flex-col items-center justify-center w-12 h-12 bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm">
+                                                        <span className="text-[10px] font-bold text-neutral-400 uppercase">
+                                                            {new Date(booking.startTime).toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3)}
+                                                        </span>
+                                                        <span className="text-lg font-bold text-brand-coral leading-none">
+                                                            {new Date(booking.startTime).getDate()}
+                                                        </span>
+                                                    </div>
+                                                    <div>
+                                                        <h4 className="font-semibold text-neutral-800 dark:text-white text-sm">{booking.title}</h4>
+                                                        <div className="flex items-center gap-2 text-xs text-neutral-400 mt-0.5">
+                                                            <Clock size={11} />
+                                                            {new Date(booking.startTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} – {new Date(booking.endTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
 
-                                            <div className="flex items-center gap-2">
-                                                {booking.meetingUrl && (
-                                                    <a
-                                                        href={booking.meetingUrl}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="p-2 bg-brand-coral/10 hover:bg-brand-coral text-brand-coral hover:text-white rounded-lg transition-colors"
-                                                        title="Entrar na Reunião"
+                                                <div className="flex items-center gap-2">
+                                                    {booking.meetingUrl && (
+                                                        <a
+                                                            href={booking.meetingUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="p-2 bg-brand-coral/10 hover:bg-brand-coral text-brand-coral hover:text-white rounded-lg transition-colors"
+                                                            title="Entrar na Reunião"
+                                                        >
+                                                            <Video size={16} />
+                                                        </a>
+                                                    )}
+                                                    <button
+                                                        onClick={() => handleCancelBooking(booking.uid)}
+                                                        className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-lg transition-colors border border-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 dark:text-red-400 dark:border-red-900/30"
+                                                        title="Cancelar reunião"
                                                     >
-                                                        <Video size={16} />
-                                                    </a>
-                                                )}
-                                                <button
-                                                    onClick={() => handleCancelBooking(booking.uid)}
-                                                    className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-lg transition-colors border border-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 dark:text-red-400 dark:border-red-900/30"
-                                                    title="Excluir Agendamento"
-                                                >
-                                                    <Trash2 size={16} />
-                                                </button>
+                                                        <Trash2 size={16} />
+                                                    </button>
+                                                </div>
                                             </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     {/* AI Manager Section */}
-                    <div className="bg-gradient-to-br from-neutral-900 to-neutral-800 rounded-2xl shadow-lg border border-neutral-700 overflow-hidden relative">
-                        <div className="absolute top-0 right-0 p-4 opacity-5">
-                            <Bot size={140} className="text-white" />
-                        </div>
-
-                        <div className="p-6 relative z-10">
-                            <div className="flex items-start gap-4">
-                                <div className="p-3 bg-brand-coral/20 rounded-xl text-brand-coral shrink-0">
-                                    <Sparkles size={22} />
-                                </div>
-                                <div className="flex-1">
-                                    <h2 className="text-base font-bold text-white mb-1 flex items-center gap-2">
-                                        Gestor de Projetos IA
-                                        {loadingAiMessage && <Loader2 size={14} className="animate-spin text-neutral-400" />}
-                                    </h2>
-
-                                    {loadingAiMessage ? (
-                                        <div className="animate-pulse space-y-2 mt-3">
-                                            <div className="h-2.5 bg-neutral-700 rounded w-full"></div>
-                                            <div className="h-2.5 bg-neutral-700 rounded w-3/4"></div>
-                                        </div>
-                                    ) : aiMessage ? (
-                                        <div className="mt-2">
-                                            <div className={`rounded-xl p-4 border text-neutral-200 leading-relaxed text-sm font-medium shadow-sm ${isPersistent
-                                                ? 'border-l-4 border-l-red-500 bg-red-500/10 border-red-500/30'
-                                                : 'bg-white/5 border-white/10'
-                                                }`}>
-                                                "{aiMessage.message}"
-                                            </div>
-                                            <div className="mt-3 flex justify-end">
-                                                <button
-                                                    onClick={handleMarkRead}
-                                                    disabled={aiMessage.is_read}
-                                                    className={`flex items-center gap-2 text-xs font-bold transition-colors px-3 py-1.5 rounded-lg border ${aiMessage.is_read
-                                                        ? 'text-neutral-500 bg-neutral-800/50 border-neutral-700 cursor-default'
-                                                        : 'text-brand-coral hover:text-white bg-brand-coral/10 hover:bg-brand-coral border-brand-coral/30'
-                                                        }`}
-                                                >
-                                                    <CheckCircle size={13} />
-                                                    {aiMessage.is_read
-                                                        ? (isPersistent ? 'Ciente (Pendências Ativas)' : 'Lido')
-                                                        : 'Confirmar Leitura'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <p className="text-neutral-400 text-sm mt-1">
-                                            Tudo certo por aqui! Nenhuma mensagem nova do seu gestor.
-                                        </p>
-                                    )}
-                                </div>
+                    {canManageTasks && (
+                        <div className="bg-gradient-to-br from-neutral-900 to-neutral-800 rounded-2xl shadow-lg border border-neutral-700 overflow-hidden relative">
+                            <div className="absolute top-0 right-0 p-4 opacity-5">
+                                <Bot size={140} className="text-white" />
                             </div>
-                        </div>
-                    </div>
 
-                    {/* Tasks Section */}
-                    <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden min-h-[400px] flex flex-col">
-                        <div className="p-5 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
-                                    <ClipboardList size={18} />
-                                </div>
-                                <div>
-                                    <h2 className="text-base font-bold text-neutral-900 dark:text-white">Minhas Tarefas</h2>
-                                    <p className="text-xs text-neutral-500 dark:text-neutral-400">Tarefas atribuídas a você</p>
-                                </div>
-                            </div>
-                            <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">
-                                {myTasks.length} pendentes
-                            </span>
-                        </div>
-
-                        <div className="p-5 flex-1 overflow-x-auto">
-                            {loadingTasks ? (
-                                <div className="h-full flex items-center justify-center text-neutral-400 gap-2">
-                                    <Loader2 className="animate-spin" size={18} /> Carregando tarefas...
-                                </div>
-                            ) : myTasks.length === 0 ? (
-                                <div className="h-full flex flex-col items-center justify-center text-neutral-400 gap-4 py-12">
-                                    <div className="w-16 h-16 bg-neutral-100 dark:bg-neutral-800 rounded-full flex items-center justify-center">
-                                        <CheckCircle size={28} className="text-neutral-300 dark:text-neutral-600" />
+                            <div className="p-6 relative z-10">
+                                <div className="flex items-start gap-4">
+                                    <div className="p-3 bg-brand-coral/20 rounded-xl text-brand-coral shrink-0">
+                                        <Sparkles size={22} />
                                     </div>
-                                    <p className="text-sm">Você não tem tarefas pendentes.</p>
-                                </div>
-                            ) : (
-                                <table className="w-full text-left border-collapse">
-                                    <thead>
-                                        <tr className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider border-b border-neutral-100 dark:border-neutral-800">
-                                            <th className="py-3 pl-2">Tarefa</th>
-                                            <th className="py-3">Projeto</th>
-                                            <th className="py-3">Prazo</th>
-                                            <th className="py-3">Prioridade</th>
-                                            <th className="py-3">Status</th>
-                                            <th className="py-3 text-right pr-2">Ação</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="text-sm">
-                                        {myTasks.map(task => (
-                                            <tr key={task.id} className="border-b border-neutral-50 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors group">
-                                                <td className="py-3 pl-2 font-medium text-neutral-800 dark:text-neutral-100">
-                                                    {task.title}
-                                                </td>
-                                                <td className="py-3 text-neutral-500 dark:text-neutral-400">
-                                                    <div className="flex items-center gap-2">
-                                                        <Briefcase size={13} className="text-neutral-400 shrink-0" />
-                                                        {task.project_name}
-                                                    </div>
-                                                </td>
-                                                <td className="py-3">
-                                                    <div className={`flex items-center gap-1.5 text-sm ${new Date(task.due_date) < new Date() ? 'text-red-500 font-bold' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                                                        <Clock size={13} />
-                                                        {new Date(task.due_date).toLocaleDateString('pt-BR')}
-                                                    </div>
-                                                </td>
-                                                <td className="py-3">
-                                                    {getPriorityBadge(task.priority)}
-                                                </td>
-                                                <td className="py-3">
-                                                    {getStatusBadge(task.status)}
-                                                </td>
-                                                <td className="py-3 text-right pr-2">
+                                    <div className="flex-1">
+                                        <h2 className="text-base font-bold text-white mb-1 flex items-center gap-2">
+                                            Gestor de Projetos IA
+                                            {loadingAiMessage && <Loader2 size={14} className="animate-spin text-neutral-400" />}
+                                        </h2>
+
+                                        {loadingAiMessage ? (
+                                            <div className="animate-pulse space-y-2 mt-3">
+                                                <div className="h-2.5 bg-neutral-700 rounded w-full"></div>
+                                                <div className="h-2.5 bg-neutral-700 rounded w-3/4"></div>
+                                            </div>
+                                        ) : aiMessage ? (
+                                            <div className="mt-2">
+                                                <div className={`rounded-xl p-4 border text-neutral-200 leading-relaxed text-sm font-medium shadow-sm ${isPersistent
+                                                    ? 'border-l-4 border-l-red-500 bg-red-500/10 border-red-500/30'
+                                                    : 'bg-white/5 border-white/10'
+                                                    }`}>
+                                                    "{aiMessage.message}"
+                                                </div>
+                                                <div className="mt-3 flex justify-end">
                                                     <button
-                                                        onClick={() => handleOpenTask(task)}
-                                                        className="text-brand-coral hover:text-red-500 font-bold text-xs flex items-center gap-1 ml-auto opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        onClick={handleMarkRead}
+                                                        disabled={aiMessage.is_read}
+                                                        className={`flex items-center gap-2 text-xs font-bold transition-colors px-3 py-1.5 rounded-lg border ${aiMessage.is_read
+                                                            ? 'text-neutral-500 bg-neutral-800/50 border-neutral-700 cursor-default'
+                                                            : 'text-brand-coral hover:text-white bg-brand-coral/10 hover:bg-brand-coral border-brand-coral/30'
+                                                            }`}
                                                     >
-                                                        Abrir <ExternalLink size={11} />
+                                                        <CheckCircle size={13} />
+                                                        {aiMessage.is_read
+                                                            ? (isPersistent ? 'Ciente (Pendências Ativas)' : 'Lido')
+                                                            : 'Confirmar Leitura'}
                                                     </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            )}
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <p className="text-neutral-400 text-sm mt-1">
+                                                Tudo certo por aqui! Nenhuma mensagem nova do seu gestor.
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </div>
+                    )}
+
+                    {canManageTasks && (
+                        <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden min-h-[400px] flex flex-col">
+                            <div className="p-5 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral">
+                                        <ClipboardList size={18} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-base font-bold text-neutral-900 dark:text-white">Minhas Tarefas</h2>
+                                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Tarefas atribuídas a você</p>
+                                    </div>
+                                </div>
+                                <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">
+                                    {loadingTasks || tasksFailed ? '—' : myTasks.length} pendentes
+                                </span>
+                            </div>
+
+                            <div className="p-5 flex-1 overflow-x-auto">
+                                {tasksFailed ? (
+                                    <div role="alert" className="p-6 text-center">
+                                        Não foi possível carregar as tarefas.{' '}
+                                        <button onClick={() => setTaskRevision(current => current + 1)} className="underline">Tentar novamente</button>
+                                    </div>
+                                ) : loadingTasks ? (
+                                    <div className="h-full flex items-center justify-center text-neutral-400 gap-2">
+                                        <Loader2 className="animate-spin" size={18} /> Carregando tarefas...
+                                    </div>
+                                ) : myTasks.length === 0 ? (
+                                    <div className="h-full flex flex-col items-center justify-center text-neutral-400 gap-4 py-12">
+                                        <div className="w-16 h-16 bg-neutral-100 dark:bg-neutral-800 rounded-full flex items-center justify-center">
+                                            <CheckCircle size={28} className="text-neutral-300 dark:text-neutral-600" />
+                                        </div>
+                                        <p className="text-sm">Você não tem tarefas pendentes.</p>
+                                    </div>
+                                ) : (
+                                    <table className="w-full text-left border-collapse">
+                                        <thead>
+                                            <tr className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider border-b border-neutral-100 dark:border-neutral-800">
+                                                <th className="py-3 pl-2">Tarefa</th>
+                                                <th className="py-3">Projeto</th>
+                                                <th className="py-3">Prazo</th>
+                                                <th className="py-3">Prioridade</th>
+                                                <th className="py-3">Status</th>
+                                                <th className="py-3 text-right pr-2">Ação</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="text-sm">
+                                            {myTasks.map(task => (
+                                                <tr key={task.id} className="border-b border-neutral-50 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors group">
+                                                    <td className="py-3 pl-2 font-medium text-neutral-800 dark:text-neutral-100">
+                                                        {task.title}
+                                                    </td>
+                                                    <td className="py-3 text-neutral-500 dark:text-neutral-400">
+                                                        <div className="flex items-center gap-2">
+                                                            <Briefcase size={13} className="text-neutral-400 shrink-0" />
+                                                            {task.project_name}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-3">
+                                                        <div className={`flex items-center gap-1.5 text-sm ${isOverdue(task) ? 'text-red-500 font-bold' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                                                            <Clock size={13} />
+                                                            {formatDeadline(task.due_date)}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-3">
+                                                        {getPriorityBadge(task.priority)}
+                                                    </td>
+                                                    <td className="py-3">
+                                                        {getStatusBadge(task.status)}
+                                                    </td>
+                                                    <td className="py-3 text-right pr-2">
+                                                        <button
+                                                            onClick={() => handleOpenTask(task)}
+                                                            className="text-brand-coral hover:text-red-500 font-bold text-xs flex items-center gap-1 ml-auto opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        >
+                                                            Abrir <ExternalLink size={11} />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            {selectedProjectId && (
+            {canManageTasks && selectedProjectId && (
                 <TaskModal
                     isOpen={showTaskModal}
                     onClose={handleCloseTaskModal}

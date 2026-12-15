@@ -1,3 +1,6 @@
+import { type Booking, upcomingBookings as listBookings } from '../lib/teamCalendar';
+import { businessDate } from '../lib/commercialConditions';
+import { formatDeadline, isAssignedTo, isOverdue, taskMetrics } from '../lib/taskMetrics';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState, useMemo } from 'react';
 import NoticeCard from '../components/NoticeCard';
@@ -16,28 +19,10 @@ import { getCompanyDisplayName } from '../lib/utils';
 
 interface Acceptance {
     id: number;
-    name: string;
-    email: string | null;
-    cpf: string;
     company_name: string;
     company_alias?: string | null;
     company_display_name?: string;
-    cnpj: string;
-    timestamp: string;
-    status?: string;
-    contract_snapshot?: any;
-    proposal_id?: number | null;
-}
-
-interface Proposal {
-    id: number;
-    slug: string;
-    company_name: string;
-    responsible_name: string;
-    created_at: string;
-    contract_duration: number;
-    services?: { id: string; price: number }[];
-    status?: string;
+    status: string;
 }
 
 interface Notice {
@@ -64,15 +49,8 @@ interface Task {
     project_name?: string;
 }
 
-interface Booking {
-    id: number;
-    title: string;
-    description: string;
-    startTime: string;
-    endTime: string;
-    status: string;
-    meetingUrl?: string;
-}
+type MonthlyCounts = { backlog: number; in_progress: number; approval: number; done: number };
+type Indicators = { active: number; deliveries: number; months: Record<string, MonthlyCounts> };
 
 interface AccessLog {
     id: string;
@@ -92,9 +70,9 @@ const Dashboard: React.FC = () => {
     const { userRole, fullName, email, avatarUrl, loading: roleLoading } = useUserRole();
     const canViewProjects = canAccess(userRole, '/projects');
 
-    const [totalUsers, setTotalUsers] = useState<number>(0);
+    const [summary, setSummary] = useState<Indicators | null>(null);
+    const [calendarError, setCalendarError] = useState(false);
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
-    const [proposals, setProposals] = useState<Proposal[]>([]);
     const [notices, setNotices] = useState<Notice[]>([]);
     const [tasks, setTasks] = useState<Task[]>([]);
     const [upcomingBookings, setUpcomingBookings] = useState<Booking[]>([]);
@@ -103,19 +81,24 @@ const Dashboard: React.FC = () => {
     const [usersEmailMap, setUsersEmailMap] = useState<Map<string, any>>(new Map());
     const [loading, setLoading] = useState(true);
 
-    // Derived State
-    const [criticalTasks, setCriticalTasks] = useState<Task[]>([]);
-    const [myPriorityTasks, setMyPriorityTasks] = useState<Task[]>([]);
-    const [deliveriesThisWeek, setDeliveriesThisWeek] = useState<number>(0);
+    const [loadError, setLoadError] = useState(false);
+    const [taskUnavailable, setTaskUnavailable] = useState(false);
+    const [directoryError, setDirectoryError] = useState(false);
+    const [monthlyLogs, setMonthlyLogs] = useState<AccessLog[] | null>(null);
+    const [reportError, setReportError] = useState(false);
+    const today = businessDate();
+    const metrics = useMemo(
+        () => taskMetrics(tasks, acceptances.map(project => project.id), today),
+        [tasks, acceptances, today]
+    );
+    const criticalTasks = metrics.critical;
+    const workReady = !loading && !loadError;
 
     // Modal States
     const [showCriticalListModal, setShowCriticalListModal] = useState(false);
-    const [tasksToView, setTasksToView] = useState<Task[]>([]); // For the list modal
     const [selectedTaskForEdit, setSelectedTaskForEdit] = useState<Task | undefined>(undefined);
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
-    const [pendingTaskIdFromQuery, setPendingTaskIdFromQuery] = useState<string | null>(null);
-
     // Notice Modal
     const [showNoticeModal, setShowNoticeModal] = useState(false);
     const [showAccessReportModal, setShowAccessReportModal] = useState(false);
@@ -127,83 +110,62 @@ const Dashboard: React.FC = () => {
     // User Avatar Map
     const [userAvatars, setUserAvatars] = useState<{ [email: string]: string }>({});
 
-    // -- Access Control Logic --
-    const logAccess = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
-
-        if (user) {
-            const lastLogKey = `lastAccessLog_${user.id}`;
-            const lastLog = localStorage.getItem(lastLogKey);
-            const now = new Date();
-
-            // Debounce: Log only if last log was > 30 minutes ago
-            if (lastLog) {
-                const lastDate = new Date(lastLog);
-                const diffInMinutes = (now.getTime() - lastDate.getTime()) / (1000 * 60);
-                if (diffInMinutes < 30) return;
-            }
-
-            await supabase.from('access_logs').insert([{
-                user_id: user.id,
-                user_email: user.email
-            }]);
-            localStorage.setItem(lastLogKey, now.toISOString());
-        }
-    };
-
     const fetchAccessLogs = async () => {
-        const { data } = await supabase.from('access_logs').select('*').order('accessed_at', { ascending: false }).limit(100);
+        const { data } = await supabase.from('access_logs').select('id, user_id, user_email, accessed_at').order('accessed_at', { ascending: false }).limit(100);
         if (data) {
             setAccessLogs(data);
         }
     };
 
     useEffect(() => {
-        fetchData();
-    }, []);
+        void loadWork();
+        void fetchUsers();
+        void fetchNotices();
+        void fetchUpcomingBookings();
+        if (userRole === 'gestor') void fetchAccessLogs();
+    }, [userRole]);
 
     useEffect(() => {
         const params = new URLSearchParams(location.search);
-        const taskId = params.get('task_id');
-        setPendingTaskIdFromQuery(taskId);
-    }, [location.search]);
-
-    useEffect(() => {
-        if (!pendingTaskIdFromQuery || loading) return;
-
-        const targetTask = tasks.find((task) => String(task.id) === pendingTaskIdFromQuery);
-        if (!targetTask) return;
-
-        setSelectedTaskForEdit(targetTask);
-        setSelectedProjectId(targetTask.project_id);
-        setShowTaskModal(true);
-
-        const params = new URLSearchParams(location.search);
+        const id = params.get('task_id');
+        if (!id || loading || loadError) return;
+        const task = canViewProjects && tasks.find(item => String(item.id) === id);
+        setTaskUnavailable(!task);
+        if (task) handleOpenTask(task);
         params.delete('task_id');
-        const search = params.toString();
-        navigate(
-            { pathname: location.pathname, search: search ? `?${search}` : '' },
-            { replace: true }
-        );
-        setPendingTaskIdFromQuery(null);
-    }, [pendingTaskIdFromQuery, loading, tasks, location.pathname, location.search, navigate]);
+        navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+    }, [canViewProjects, loading, loadError, tasks, location.pathname, location.search, navigate]);
 
-    const fetchData = async () => {
-        setLoading(true);
-        // Sequential fetch to ensure acceptances (projects) are loaded before task enrichment
-        const acceptancesData = await fetchAcceptances();
-        await Promise.all([
-            fetchProposals(),
-            fetchUsersCount(),
-            fetchNotices(),
-            fetchAllTasks(acceptancesData),
-            fetchUpcomingBookings(),
-            fetchUsersCount(),
-            fetchAccessLogs(),
-            logAccess()
-        ]);
-        setLoading(false);
-    };
+    // O resumo de acessos recentes é limitado. O relatório lê o mês inteiro por páginas.
+    useEffect(() => {
+        if (!showAccessReportModal || userRole !== 'gestor') return;
+        let cancelled = false;
+        const loadMonth = async () => {
+            setMonthlyLogs(null);
+            setReportError(false);
+            const month = today.slice(0, 7);
+            const rows: AccessLog[] = [];
+            const first = month + '-01T00:00:00-03:00';
+            const next = new Date(first);
+            next.setUTCMonth(next.getUTCMonth() + 1);
+            while (!cancelled) {
+                const { data, error, count } = await supabase.from('access_logs')
+                    .select('id, user_id, user_email, accessed_at', { count: 'exact' })
+                    .gte('accessed_at', first).lt('accessed_at', next.toISOString())
+                    .order('accessed_at').order('id').range(rows.length, rows.length + 499);
+                if (cancelled) return;
+                if (error || !data || count === null || (!data.length && rows.length < count)) {
+                    setReportError(true);
+                    return;
+                }
+                rows.push(...data);
+                if (rows.length >= count) break;
+            }
+            if (!cancelled) setMonthlyLogs(rows);
+        };
+        void loadMonth().catch(() => { if (!cancelled) setReportError(true); });
+        return () => { cancelled = true; };
+    }, [showAccessReportModal, userRole, today]);
 
     // Re-enrich access logs when usersMap changes
     const enrichedAccessLogs = useMemo(() => {
@@ -232,47 +194,53 @@ const Dashboard: React.FC = () => {
             .slice(0, 8); // Show top 8 unique recent users
     }, [accessLogs, usersMap, usersEmailMap]);
 
-    const fetchAcceptances = async () => {
-        const { data } = await supabase.from('acceptances').select('*').order('timestamp', { ascending: false });
-        if (data) {
-            const mapped = data.map((item: any) => ({
-                ...item,
-                company_display_name: getCompanyDisplayName(item.company_name, item.company_alias),
+    const loadWork = async () => {
+        setLoading(true);
+        setLoadError(false);
+        try {
+            if (!canViewProjects) {
+                const { data, error } = await supabase.rpc('dashboard_task_indicators');
+                if (error || !data?.months || !Number.isInteger(data.active) || !Number.isInteger(data.deliveries)) {
+                    throw new Error('Indicadores indisponíveis');
+                }
+                setSummary(data);
+                return;
+            }
+            const { data, error } = await supabase.from('acceptances')
+                .select('id, company_name, company_alias, status').eq('status', 'Ativo');
+            if (error || !data) throw error;
+            const projects: Acceptance[] = data.filter(p => p.status === 'Ativo').map(project => ({
+                ...project, company_display_name: getCompanyDisplayName(project.company_name, project.company_alias),
             }));
-            setAcceptances(mapped);
-            return mapped;
+            const names = new Map(projects.map(project => [project.id, project.company_display_name]));
+            const rows: Task[] = [];
+            if (projects.length) {
+                for (;;) {
+                    const result = await supabase.from('project_tasks')
+                        .select('*', { count: 'exact' }).in('project_id', [...names.keys()])
+                        .order('id').range(rows.length, rows.length + 499);
+                    if (result.error || !result.data) throw result.error;
+                    const batch = result.data;
+                    rows.push(...batch);
+                    if (result.count == null || rows.length >= result.count) break;
+                    if (!batch.length) throw new Error('Lista incompleta');
+                }
+            }
+            setAcceptances(projects);
+            setTasks(rows.filter(task => names.has(task.project_id)).map(task => ({
+                ...task, project_name: names.get(task.project_id),
+            })));
+        } catch {
+            setLoadError(true);
+        } finally {
+            setLoading(false);
         }
-        return [];
     };
 
-    const calculateOperationalStats = (tasksData: Task[]) => {
-        // Calculate Deliveries for next 7 days
-        const today = new Date();
-        const nextWeek = new Date();
-        nextWeek.setDate(today.getDate() + 7);
-
-        const deliveries = tasksData.filter(t => {
-            if (!t.due_date) return false;
-            const date = new Date(t.due_date);
-            return date >= today && date <= nextWeek && t.status !== 'done';
-        }).length;
-        setDeliveriesThisWeek(deliveries);
-
-        // Filter My Priority Tasks (Assuming 'Gestor' sees all high priority, others see assigned)
-        // For simplicity in this demo, showing all high priority not done
-        setMyPriorityTasks(tasksData.filter(t => t.priority === 'high' && t.status !== 'done'));
-    };
-
-
-
-    const fetchProposals = async () => {
-        const { data } = await supabase.from('proposals').select('*').order('created_at', { ascending: false });
-        if (data) setProposals(data);
-    };
-
-    const fetchUsersCount = async () => {
-        const { count, data } = await supabase.from('app_users').select('*', { count: 'exact' });
-        if (count !== null) setTotalUsers(count);
+    const fetchUsers = async () => {
+        const fields = userRole === 'gestor' ? 'id, name, full_name, email, avatar_url' : 'email, avatar_url';
+        const { data, error } = await supabase.from('app_users').select(fields);
+        setDirectoryError(!!error || !data);
 
         // Build Avatar Map & Users Map
         if (data) {
@@ -283,8 +251,9 @@ const Dashboard: React.FC = () => {
                 if (u.email && u.avatar_url) {
                     map[u.email] = u.avatar_url;
                 }
-                uMap.set(u.id, u);
-                if (u.email) eMap.set(u.email, u);
+                if (userRole !== 'gestor') return;
+                uMap.set(u.id, { ...u, full_name: u.full_name || u.name });
+                if (u.email) eMap.set(u.email, uMap.get(u.id));
             });
             setUserAvatars(map);
             setUsersMap(uMap);
@@ -299,71 +268,18 @@ const Dashboard: React.FC = () => {
         if (data) setNotices(data);
     };
 
-    const fetchAllTasks = async (loadedAcceptances?: Acceptance[]) => {
-        const { data } = await supabase.from('project_tasks').select('*');
-        if (data) {
-            // Enrich with Project Name
-            const projectsMap = new Map(
-                (loadedAcceptances?.map(a => [a.id, getCompanyDisplayName(a.company_name, (a as any).company_alias)])
-                    || acceptances.map(a => [a.id, getCompanyDisplayName(a.company_name, a.company_alias)]))
-            );
-
-            const enrichedTasks = data.map((t: any) => ({
-                ...t,
-                project_name: projectsMap.get(t.project_id) || 'Projeto Desconhecido'
-            }));
-
-            setTasks(enrichedTasks);
-            setTasks(enrichedTasks);
-            setCriticalTasks(enrichedTasks.filter((t: Task) => t.priority === 'high' && t.status !== 'done'));
-            calculateOperationalStats(enrichedTasks);
-        }
-    };
-
     const fetchUpcomingBookings = async () => {
+        setCalendarError(false);
         try {
-            const API_KEY = 'cal_live_dce1007edad18303ba5dedbb992d83e6';
-            const response = await fetch(`https://api.cal.com/v2/bookings?status=upcoming&limit=100`, {
-                headers: { 'Authorization': `Bearer ${API_KEY}` },
-                cache: 'no-store'
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-                let bookingsArray: any[] = [];
-
-                if (data.data && Array.isArray(data.data)) {
-                    bookingsArray = data.data;
-                } else if (data.data && data.data.bookings && Array.isArray(data.data.bookings)) {
-                    bookingsArray = data.data.bookings;
-                }
-
-                if (bookingsArray.length > 0) {
-                    const today = new Date();
-                    const nextWeek = new Date();
-                    nextWeek.setDate(today.getDate() + 7);
-
-                    const filtered = bookingsArray
-                        .map((b: any) => ({
-                            id: b.id,
-                            title: b.title,
-                            description: b.description,
-                            startTime: b.startTime,
-                            endTime: b.endTime,
-                            status: b.status,
-                            meetingUrl: b.metadata?.videoCallUrl || b.references?.find((r: any) => r.meetingUrl)?.meetingUrl || b.location
-                        }))
-                        .filter((b: Booking) => {
-                            const date = new Date(b.startTime);
-                            return date >= today && date <= nextWeek;
-                        })
-                        .sort((a: Booking, b: Booking) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-
-                    setUpcomingBookings(filtered);
-                }
-            }
-        } catch (error) {
-            console.error('Error fetching bookings:', error);
+            const rows = await listBookings();
+            const start = Date.now();
+            const end = start + 7 * 86400000;
+            setUpcomingBookings(rows.filter(row => {
+                const time = Date.parse(row.startTime);
+                return time >= start && time <= end;
+            }).sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime)));
+        } catch {
+            setCalendarError(true);
         }
     };
 
@@ -403,13 +319,9 @@ const Dashboard: React.FC = () => {
         }
     };
 
-    // Interaction Handlers
-    const handleOpenCriticalList = () => {
-        setTasksToView(criticalTasks);
-        setShowCriticalListModal(true);
-    };
-
     const handleOpenTask = (task: Task) => {
+        if (!canViewProjects) return;
+        setTaskUnavailable(false);
         setSelectedTaskForEdit(task);
         setSelectedProjectId(task.project_id);
         setShowTaskModal(true);
@@ -419,22 +331,7 @@ const Dashboard: React.FC = () => {
         setShowTaskModal(false);
         setSelectedTaskForEdit(undefined);
         setSelectedProjectId(null);
-        // Refresh tasks to update list if changed
-        fetchAllTasks();
     };
-
-    const clientStatusCounts = useMemo(() => ({
-        onboarding: acceptances.filter(a => !a.status || a.status === 'Onboarding').length,
-        active: acceptances.filter(a => a.status === 'Ativo').length,
-        suspended: acceptances.filter(a => a.status === 'Suspenso').length,
-    }), [acceptances]);
-
-    const taskStatusCounts = useMemo(() => ({
-        backlog: tasks.filter(t => t.status === 'backlog').length,
-        in_progress: tasks.filter(t => t.status === 'in_progress').length,
-        approval: tasks.filter(t => t.status === 'approval').length,
-        done: tasks.filter(t => t.status === 'done').length,
-    }), [tasks]);
 
     if (roleLoading) return (
         <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 flex items-center justify-center">
@@ -451,6 +348,18 @@ const Dashboard: React.FC = () => {
     return (
         <div className="space-y-6">
 
+            {taskUnavailable && (
+                <div role="status" className="flex justify-between p-3 text-sm">
+                    A tarefa solicitada não está disponível nos projetos ativos.
+                    <button className="underline" onClick={() => setTaskUnavailable(false)}>Fechar</button>
+                </div>
+            )}
+            {loadError && (
+                <div role="alert" className="p-4 text-center">
+                    Não foi possível atualizar os indicadores.{' '}
+                    <button className="underline" onClick={loadWork}>Tentar novamente</button>
+                </div>
+            )}
             {/* Top Row: Avisos (NEW POSITION) & Stats */}
             <div className="space-y-6">
                 {/* Notices (Highlights) - NOW AT TOP AND COLLAPSIBLE */}
@@ -519,7 +428,7 @@ const Dashboard: React.FC = () => {
                             <div>
                                 <span className="text-sm font-bold text-neutral-500 dark:text-neutral-400 block">Projetos Ativos</span>
                                 <div className="text-2xl font-black text-neutral-800 dark:text-white leading-none mt-1">
-                                    {clientStatusCounts.active} <span className="text-xs font-normal text-neutral-400 align-middle ml-1">em andamento</span>
+                                    {loading || loadError ? '—' : summary?.active ?? acceptances.length} <span className="text-xs font-normal text-neutral-400 align-middle ml-1">em andamento</span>
                                 </div>
                             </div>
                         </div>
@@ -535,7 +444,7 @@ const Dashboard: React.FC = () => {
                             <div>
                                 <span className="text-sm font-bold text-neutral-500 dark:text-neutral-400 block">Entregas (7 dias)</span>
                                 <div className="text-2xl font-black text-neutral-800 dark:text-white leading-none mt-1">
-                                    {deliveriesThisWeek} <span className="text-xs font-bold text-amber-600 align-middle ml-1">prazo curto!</span>
+                                    {loading || loadError ? '—' : summary?.deliveries ?? metrics.deliveries} <span className="text-xs font-bold text-amber-600 align-middle ml-1">hoje e nos próximos 6 dias</span>
                                 </div>
                             </div>
                         </div>
@@ -553,7 +462,7 @@ const Dashboard: React.FC = () => {
                             <div className="flex justify-between items-center mb-6">
                                 <h3 className="text-xl font-bold text-neutral-800 dark:text-white flex items-center gap-2">
                                     <BarChart2 className="w-5 h-5 text-brand-coral" />
-                                    Volume de Tarefas (Por Mês)
+                                    Tarefas por mês de vencimento
                                 </h3>
                                 {/* Legend */}
                                 <div className="flex gap-3 text-[10px] font-bold uppercase tracking-wider">
@@ -565,20 +474,32 @@ const Dashboard: React.FC = () => {
                             </div>
 
                             <div className="h-64 flex items-end gap-2 sm:gap-4 md:gap-6">
-                                {(() => {
+                                {!workReady ? (
+                                    <div className="self-center text-sm text-neutral-500">
+                                        {loading ? 'Carregando tarefas...' : 'Gráfico indisponível.'}
+                                    </div>
+                                ) : (() => {
                                     const months = [];
-                                    const today = new Date();
+                                    const [year, month] = today.split('-').map(Number);
                                     for (let i = -1; i < 5; i++) {
-                                        const d = new Date(today.getFullYear(), today.getMonth() + i, 1);
+                                        const d = new Date(Date.UTC(year, month - 1 + i, 1));
                                         months.push(d);
                                     }
 
                                     const data = months.map(month => {
                                         const monthKey = month.toISOString().slice(0, 7);
-                                        const monthTasks = tasks.filter(t => t.due_date && t.due_date.startsWith(monthKey));
+                                        if (summary) {
+                                            const counts = summary.months[monthKey] ?? { backlog: 0, in_progress: 0, approval: 0, done: 0 };
+                                            return {
+                                                monthLabel: month.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }),
+                                                ...counts,
+                                                total: counts.backlog + counts.in_progress + counts.approval + counts.done,
+                                            };
+                                        }
+                                        const monthTasks = metrics.chart.filter(t => t.due_date && t.due_date.startsWith(monthKey));
 
                                         return {
-                                            monthLabel: month.toLocaleDateString('pt-BR', { month: 'short' }),
+                                            monthLabel: month.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }),
                                             backlog: monthTasks.filter(t => t.status === 'backlog').length,
                                             in_progress: monthTasks.filter(t => t.status === 'in_progress').length,
                                             approval: monthTasks.filter(t => t.status === 'approval').length,
@@ -645,82 +566,39 @@ const Dashboard: React.FC = () => {
                         </div>
 
                         {/* Service Progress Tracking */}
-                        <div className="bg-white dark:bg-neutral-900 p-8 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                    <LayoutDashboard className="w-5 h-5 text-brand-coral" />
-                                    Acompanhamento de Tarefas
-                                </h3>
-                                {canViewProjects && (
+                        {canViewProjects && (
+                            <div className="bg-white dark:bg-neutral-900 p-8 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h3 className="text-xl font-bold text-neutral-800 dark:text-white flex items-center gap-2">
+                                        <LayoutDashboard className="w-5 h-5 text-brand-coral" />
+                                        Acompanhamento de Tarefas
+                                    </h3>
                                     <button onClick={() => navigate('/projects')} className="text-xs text-brand-coral font-bold hover:underline">Ver Todos os Projetos</button>
-                                )}
-                            </div>
+                                </div>
 
-                            {acceptances.filter(a => a.status === 'Ativo').length === 0 ? (
-                                <p className="text-slate-400 text-center py-8">Nenhum projeto ativo.</p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
-                                        <thead>
-                                            <tr className="text-xs font-bold text-neutral-500 uppercase border-b border-neutral-100 dark:border-neutral-800">
-                                                <th className="py-3 pl-2">Cliente</th>
-                                                <th className="py-3">Tarefas Ativas</th>
-                                                <th className="py-3">Alerta de Prazo</th>
-                                                {canViewProjects && <th className="py-3 text-right pr-2">Ação</th>}
-                                            </tr>
-                                        </thead>
-                                        <tbody className="text-sm">
-                                            {acceptances
-                                                .filter(a => a.status === 'Ativo')
-                                                .map((project) => {
-                                                    // Filter for relevant tasks (excluding 'done' and 'paused') for the count and validity check
-                                                    const relevantTasks = tasks.filter(t =>
-                                                        t.project_id === project.id &&
-                                                        ['backlog', 'in_progress', 'approval'].includes(t.status)
-                                                    );
-
-                                                    // Only show project if it has relevant tasks
-                                                    if (relevantTasks.length === 0) return null;
-
-                                                    const activeCount = relevantTasks.length;
-
-                                                    let alertStatus: 'green' | 'yellow' | 'red' = 'green';
-                                                    let alertText = 'Em dia';
-
-                                                    // Normalize "now" to start of today (local time)
-                                                    const today = new Date();
-                                                    today.setHours(0, 0, 0, 0);
-
-                                                    const threeDaysFromNow = new Date(today);
-                                                    threeDaysFromNow.setDate(today.getDate() + 3);
-
-                                                    // Helper to parse "YYYY-MM-DD" or ISO string as local date (midnight)
-                                                    const parseLocalDate = (dateStr: string) => {
-                                                        const cleanDateStr = dateStr.split('T')[0]; // Handle ISO strings
-                                                        const [year, month, day] = cleanDateStr.split('-').map(Number);
-                                                        return new Date(year, month - 1, day);
-                                                    };
-
-                                                    // Check for overdue or near due among the relevant tasks
-                                                    const overdueTasks = relevantTasks.filter(t => {
-                                                        if (!t.due_date) return false;
-                                                        const taskDate = parseLocalDate(t.due_date);
-                                                        return taskDate < today;
-                                                    });
-
-                                                    const nearDueTasks = relevantTasks.filter(t => {
-                                                        if (!t.due_date) return false;
-                                                        const taskDate = parseLocalDate(t.due_date);
-                                                        return taskDate >= today && taskDate <= threeDaysFromNow;
-                                                    });
-
-                                                    if (overdueTasks.length > 0) {
-                                                        alertStatus = 'red';
-                                                        alertText = `${overdueTasks.length} Atrasada${overdueTasks.length > 1 ? 's' : ''}`;
-                                                    } else if (nearDueTasks.length > 0) {
-                                                        alertStatus = 'yellow';
-                                                        alertText = 'Prazo Próximo';
-                                                    }
+                                {loading || loadError ? (
+                                    <p className="text-sm text-neutral-500">{loading ? 'Carregando projetos...' : 'Indicadores indisponíveis.'}</p>
+                                ) : metrics.byProject.size === 0 ? (
+                                    <p className="text-slate-400 text-center py-8">Nenhum projeto com tarefas ativas.</p>
+                                ) : (
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse">
+                                            <thead>
+                                                <tr className="text-xs font-bold text-neutral-500 uppercase border-b border-neutral-100 dark:border-neutral-800">
+                                                    <th className="py-3 pl-2">Cliente</th>
+                                                    <th className="py-3">Tarefas Ativas</th>
+                                                    <th className="py-3">Alerta de Prazo</th>
+                                                    <th className="py-3 text-right pr-2">Ação</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="text-sm">
+                                                {acceptances.map(project => {
+                                                    const stats = metrics.byProject.get(project.id);
+                                                    if (!stats) return null;
+                                                    const activeCount = stats.active;
+                                                    const alertStatus = stats.late ? 'red' : stats.near || stats.undated ? 'yellow' : 'green';
+                                                    const alertText = stats.late ? `${stats.late} Atrasada${stats.late > 1 ? 's' : ''}`
+                                                        : stats.near ? 'Prazo Próximo' : stats.undated ? 'Prazo pendente' : 'Em dia';
 
                                                     return (
                                                         <tr key={project.id} className="border-b border-neutral-50 dark:border-neutral-800/50 hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition-colors">
@@ -744,25 +622,24 @@ const Dashboard: React.FC = () => {
                                                                     </span>
                                                                 </div>
                                                             </td>
-                                                            {canViewProjects && (
-                                                                <td className="py-4 text-right pr-2">
-                                                                    <button
-                                                                        onClick={() => navigate(`/projects?kanban=${project.id}`)}
-                                                                        className="p-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-c4 text-neutral-500 transition-colors group"
-                                                                        title="Ver Kanban"
-                                                                    >
-                                                                        <LayoutDashboard size={16} className="text-brand-coral group-hover:scale-110 transition-transform" />
-                                                                    </button>
-                                                                </td>
-                                                            )}
+                                                            <td className="py-4 text-right pr-2">
+                                                                <button
+                                                                    onClick={() => navigate(`/projects?kanban=${project.id}`)}
+                                                                    className="p-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-c4 text-neutral-500 transition-colors group"
+                                                                    title="Ver Kanban"
+                                                                >
+                                                                    <LayoutDashboard size={16} className="text-brand-coral group-hover:scale-110 transition-transform" />
+                                                                </button>
+                                                            </td>
                                                         </tr>
                                                     );
                                                 })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </div>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
 
 
@@ -771,42 +648,46 @@ const Dashboard: React.FC = () => {
                     {/* Right Column: Agenda & Priorities */}
                     <div className="space-y-8">
                         {/* Recent Critical Tasks (Moved Here) */}
-                        <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                    <ListTodo className="w-5 h-5 text-red-500" />
-                                    Prioridades
-                                </h3>
-                                <button onClick={handleOpenCriticalList} className="text-xs text-brand-coral font-bold hover:underline">Ver Todas</button>
-                            </div>
-
-                            {criticalTasks.length === 0 ? (
-                                <p className="text-neutral-400 text-center py-6 text-sm">Nenhuma tarefa crítica pendente.</p>
-                            ) : (
-                                <div className="space-y-3">
-                                    {criticalTasks.slice(0, 5).map(task => (
-                                        <div
-                                            key={task.id}
-                                            className="flex flex-col gap-2 p-3 bg-red-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 rounded-c4 cursor-pointer hover:border-red-200 dark:hover:border-red-900/50 transition-colors group"
-                                            onClick={() => handleOpenTask(task)}
-                                        >
-                                            <div className="flex items-start justify-between">
-                                                <h4 className="font-bold text-neutral-800 dark:text-neutral-200 text-xs line-clamp-2 leading-tight">{task.title}</h4>
-                                                <ExternalLink className="w-3 h-3 text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                            </div>
-                                            <div className="flex items-center gap-2 text-[10px] text-neutral-500">
-                                                <span className="font-semibold text-neutral-600 dark:text-neutral-400 truncate max-w-[80px]">{task.project_name}</span>
-                                                <span>•</span>
-                                                <Clock size={10} className={new Date(task.due_date) < new Date() ? 'text-red-500' : ''} />
-                                                <span className={new Date(task.due_date) < new Date() ? 'text-red-500 font-bold' : ''}>
-                                                    {new Date(task.due_date).toLocaleDateString()}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    ))}
+                        {canViewProjects && (
+                            <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
+                                        <ListTodo className="w-5 h-5 text-red-500" />
+                                        Prioridades
+                                    </h3>
+                                    <button disabled={!workReady} onClick={() => setShowCriticalListModal(true)} className="text-xs text-brand-coral font-bold hover:underline">Ver Todas</button>
                                 </div>
-                            )}
-                        </div>
+
+                                {!workReady ? (
+                                    <p className="text-sm text-neutral-500">{loading ? 'Carregando tarefas...' : 'Prioridades indisponíveis.'}</p>
+                                ) : criticalTasks.length === 0 ? (
+                                    <p className="text-neutral-400 text-center py-6 text-sm">Nenhuma tarefa crítica pendente.</p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {criticalTasks.slice(0, 5).map(task => (
+                                            <div
+                                                key={task.id}
+                                                className="flex flex-col gap-2 p-3 bg-red-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 rounded-c4 cursor-pointer hover:border-red-200 dark:hover:border-red-900/50 transition-colors group"
+                                                onClick={() => handleOpenTask(task)}
+                                            >
+                                                <div className="flex items-start justify-between">
+                                                    <h4 className="font-bold text-neutral-800 dark:text-neutral-200 text-xs line-clamp-2 leading-tight">{task.title}</h4>
+                                                    <ExternalLink className="w-3 h-3 text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                                </div>
+                                                <div className="flex items-center gap-2 text-[10px] text-neutral-500">
+                                                    <span className="font-semibold text-neutral-600 dark:text-neutral-400 truncate max-w-[80px]">{task.project_name}</span>
+                                                    <span>•</span>
+                                                    <Clock size={10} className={isOverdue(task, today) ? 'text-red-500' : ''} />
+                                                    <span className={isOverdue(task, today) ? 'text-red-500 font-bold' : ''}>
+                                                        {formatDeadline(task.due_date)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* Upcoming Meetings (Next 7 Days) */}
                         <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
@@ -818,7 +699,9 @@ const Dashboard: React.FC = () => {
                                 <button onClick={() => navigate('/meetings')} className="text-xs text-brand-coral font-bold hover:underline">Ver Agenda Completa</button>
                             </div>
 
-                            {upcomingBookings.length === 0 ? (
+                            {calendarError ? (
+                                <p className="text-sm">Agenda indisponível. <button className="underline" onClick={fetchUpcomingBookings}>Tentar novamente</button></p>
+                            ) : upcomingBookings.length === 0 ? (
                                 <div className="text-center py-6 text-neutral-400">
                                     <p className="text-sm">Nenhuma reunião prevista para esta semana.</p>
                                 </div>
@@ -857,67 +740,67 @@ const Dashboard: React.FC = () => {
                         </div>
 
                         {/* Recent Access & Report */}
-                        <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                    <Activity className="w-5 h-5 text-brand-coral" />
-                                    Acessos Recentes
-                                </h3>
-                                {userRole === 'gestor' && (
+                        {userRole === 'gestor' && (
+                            <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
+                                        <Activity className="w-5 h-5 text-brand-coral" />
+                                        Acessos Recentes
+                                    </h3>
                                     <button
                                         onClick={() => setShowAccessReportModal(true)}
                                         className="text-xs flex items-center gap-1 text-neutral-500 hover:text-brand-coral transition-colors font-bold"
                                     >
                                         <FileText size={12} /> Relatório
                                     </button>
-                                )}
-                            </div>
+                                </div>
 
-                            <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
-                                {enrichedAccessLogs.length === 0 ? (
-                                    <p className="text-slate-400 text-center py-4 text-sm">Nenhum acesso registrado.</p>
-                                ) : (
-                                    enrichedAccessLogs.map(log => {
-                                        const timeAgo = (() => {
-                                            const diff = new Date().getTime() - new Date(log.accessed_at).getTime();
-                                            const mins = Math.floor(diff / 60000);
-                                            if (mins < 60) return `${mins}m atrás`;
-                                            const hours = Math.floor(mins / 60);
-                                            if (hours < 24) return `${hours}h atrás`;
-                                            return new Date(log.accessed_at).toLocaleDateString() + ' ' + new Date(log.accessed_at).toLocaleTimeString().slice(0, 5);
-                                        })();
+                                <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                                    {enrichedAccessLogs.length === 0 ? (
+                                        <p className="text-slate-400 text-center py-4 text-sm">Nenhum acesso registrado.</p>
+                                    ) : (
+                                        enrichedAccessLogs.map(log => {
+                                            const timeAgo = (() => {
+                                                const diff = new Date().getTime() - new Date(log.accessed_at).getTime();
+                                                const mins = Math.floor(diff / 60000);
+                                                if (mins < 60) return `${mins}m atrás`;
+                                                const hours = Math.floor(mins / 60);
+                                                if (hours < 24) return `${hours}h atrás`;
+                                                return new Date(log.accessed_at).toLocaleDateString() + ' ' + new Date(log.accessed_at).toLocaleTimeString().slice(0, 5);
+                                            })();
 
-                                        return (
-                                            <div key={log.id} className="flex items-center gap-3">
-                                                <div className="relative">
-                                                    {log.user?.avatar_url ? (
-                                                        <img src={log.user.avatar_url} alt={log.user.full_name} className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-neutral-800" />
-                                                    ) : (
-                                                        <div className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center border border-slate-200 dark:border-neutral-800">
-                                                            <Users size={14} className="text-slate-400" />
+                                            return (
+                                                <div key={log.id} className="flex items-center gap-3">
+                                                    <div className="relative">
+                                                        {log.user?.avatar_url ? (
+                                                            <img src={log.user.avatar_url} alt={log.user.full_name} className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-neutral-800" />
+                                                        ) : (
+                                                            <div className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center border border-slate-200 dark:border-neutral-800">
+                                                                <Users size={14} className="text-slate-400" />
+                                                            </div>
+                                                        )}
+                                                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white dark:border-neutral-950 rounded-full"></span>
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="flex justify-between items-baseline">
+                                                            <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate pr-2">
+                                                                {log.user?.full_name || log.user_email || 'Usuário'}
+                                                            </h4>
+                                                            <span className="text-[10px] text-slate-400 whitespace-nowrap">{timeAgo}</span>
                                                         </div>
-                                                    )}
-                                                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white dark:border-neutral-950 rounded-full"></span>
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="flex justify-between items-baseline">
-                                                        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate pr-2">
-                                                            {log.user?.full_name || log.user_email || 'Usuário'}
-                                                        </h4>
-                                                        <span className="text-[10px] text-slate-400 whitespace-nowrap">{timeAgo}</span>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        );
-                                    })
-                                )}
+                                            );
+                                        })
+                                    )}
+                                </div>
                             </div>
-                        </div>
+                        )}
                     </div>
                 </div>
 
                 {/* Critical Tasks List Modal */}
-                {showCriticalListModal && (
+                {canViewProjects && showCriticalListModal && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
                         <div className="bg-neutral-50 dark:bg-neutral-950 w-full max-w-2xl max-h-[80vh] rounded-c4 overflow-hidden flex flex-col shadow-2xl animate-in fade-in zoom-in duration-200 border border-neutral-800">
                             <div className="bg-white dark:bg-neutral-900 px-8 py-5 border-b border-slate-200 dark:border-neutral-800 flex justify-between items-center">
@@ -933,11 +816,13 @@ const Dashboard: React.FC = () => {
                                 </button>
                             </div>
                             <div className="p-6 overflow-y-auto">
-                                {tasksToView.length === 0 ? (
+                                {!workReady ? (
+                                    <p>{loading ? 'Atualizando tarefas...' : 'Prioridades indisponíveis.'}</p>
+                                ) : criticalTasks.length === 0 ? (
                                     <p className="text-center text-slate-400">Nenhuma tarefa crítica encontrada.</p>
                                 ) : (
                                     <div className="space-y-4">
-                                        {tasksToView.map(task => (
+                                        {criticalTasks.map(task => (
                                             <div key={task.id} className="bg-white dark:bg-neutral-900 p-4 rounded-c4 shadow-sm border border-slate-200 dark:border-neutral-800 flex justify-between items-center group">
                                                 <div>
                                                     <h4 className="font-bold text-slate-800 dark:text-slate-200 text-lg">{task.title}</h4>
@@ -946,7 +831,7 @@ const Dashboard: React.FC = () => {
                                                         <span className="hidden sm:inline">•</span>
                                                         <div className="flex items-center gap-1">
                                                             <Clock size={14} />
-                                                            Prazo: {new Date(task.due_date).toLocaleDateString()}
+                                                            Prazo: {formatDeadline(task.due_date)}
                                                         </div>
                                                         <span className="hidden sm:inline">•</span>
                                                         <div className="flex items-center gap-1">
@@ -971,14 +856,14 @@ const Dashboard: React.FC = () => {
                 )}
 
                 {/* Edit Task Modal */}
-                {selectedProjectId && (
+                {canViewProjects && selectedProjectId && (
                     <TaskModal
                         isOpen={showTaskModal}
                         onClose={handleCloseTaskModal}
                         projectId={selectedProjectId}
                         task={selectedTaskForEdit}
                         projectName={selectedTaskForEdit?.project_name}
-                        onSave={handleCloseTaskModal} // Refresh list on save
+                        onSave={loadWork}
                     />
                 )}
 
@@ -992,16 +877,16 @@ const Dashboard: React.FC = () => {
                 />
 
                 {/* Monthly Access Report Modal */}
-                {showAccessReportModal && (
+                {userRole === 'gestor' && showAccessReportModal && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
                         <div className="bg-neutral-50 dark:bg-neutral-950 w-full max-w-4xl max-h-[90vh] rounded-c4 overflow-hidden flex flex-col shadow-2xl animate-in fade-in zoom-in duration-200 border border-neutral-800">
                             <div className="bg-white dark:bg-neutral-900 px-8 py-5 border-b border-slate-200 dark:border-neutral-800 flex justify-between items-center">
                                 <div>
                                     <h2 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
                                         <FileText className="text-brand-coral" />
-                                        Relatório Mensal de Acesso
+                                        Relatório de acessos e tarefas
                                     </h2>
-                                    <p className="text-sm text-slate-500 mt-1">Desempenho da equipe neste mês</p>
+                                    <p className="text-sm text-slate-500 mt-1">Acessos deste mês e tarefas dos projetos ativos</p>
                                 </div>
                                 <button
                                     onClick={() => setShowAccessReportModal(false)}
@@ -1024,18 +909,21 @@ const Dashboard: React.FC = () => {
                                     <tbody className="text-sm font-medium">
                                         {(() => {
                                             // Calculate Stats
-                                            const currentMonth = new Date().toISOString().slice(0, 7);
+                                            if (directoryError || !workReady || reportError || !monthlyLogs) return (
+                                                <tr><td colSpan={5} className="py-6 text-center">
+                                                    {reportError || directoryError || loadError ? 'Não foi possível carregar o relatório completo.' : 'Carregando acessos...'}
+                                                </td></tr>
+                                            );
                                             const stats = (Array.from(usersMap.values()) as any[]).map(user => {
-                                                const userLogs = accessLogs.filter(l => {
-                                                    const isSameMonth = l.accessed_at.startsWith(currentMonth);
+                                                const userLogs = monthlyLogs.filter(l => {
                                                     const matchesId = l.user_id === user.id;
                                                     const matchesEmail = l.user_email && user.email && l.user_email === user.email;
-                                                    return isSameMonth && (matchesId || matchesEmail);
+                                                    return matchesId || matchesEmail;
                                                 }).length;
-                                                const userTasks = tasks.filter(t => t.assignee && t.assignee.includes(user.full_name || '')); // Fuzzy match
+                                                const userTasks = tasks.filter(t => isAssignedTo(t.assignee, user.name || user.full_name));
                                                 const totalTasks = userTasks.length;
                                                 const completed = userTasks.filter(t => t.status === 'done').length;
-                                                const overdue = userTasks.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'done').length;
+                                                const overdue = userTasks.filter(t => isOverdue(t, today)).length;
                                                 return { user, userLogs, totalTasks, completed, overdue };
                                             }).sort((a, b) => b.userLogs - a.userLogs); // Sort by visibility
 

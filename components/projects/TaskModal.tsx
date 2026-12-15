@@ -1,3 +1,4 @@
+import { dueDay } from '../../lib/taskMetrics';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, User, AlignLeft, Flag, Paperclip, Loader2, Trash2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -74,7 +75,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
         if (task) {
             setFormData({
                 ...task,
-                due_date: task.due_date ? new Date(task.due_date).toISOString().split('T')[0] : '',
+                due_date: dueDay(task.due_date),
                 attachments: (task.attachments && Array.isArray(task.attachments)) ? task.attachments : ((task as any).attachment_url ? [{ name: 'Anexo Antigo', url: (task as any).attachment_url }] : [])
             });
         } else {

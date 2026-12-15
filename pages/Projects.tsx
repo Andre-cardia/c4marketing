@@ -31,7 +31,9 @@ interface SortConfig {
 
 const Projects: React.FC = () => {
     const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [loadError, setLoadError] = useState(false);
+    const [kanbanUnavailable, setKanbanUnavailable] = useState(false);
     const { userRole, loading: roleLoading } = useUserRole();
     const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
@@ -49,6 +51,7 @@ const Projects: React.FC = () => {
     const fetchProjects = async () => {
         try {
             setLoading(true);
+            setLoadError(false);
             const { data: acceptances, error } = await supabase
                 .from('acceptances')
                 .select('*')
@@ -101,31 +104,23 @@ const Projects: React.FC = () => {
             setProjects(projectsData);
 
         } catch (error) {
+            setLoadError(true);
             console.error('Error fetching projects:', error);
         } finally {
             setLoading(false);
         }
     };
 
-    // Check for Kanban query param
     useEffect(() => {
-        const kanbanProjectId = searchParams.get('kanban');
-
-        if (kanbanProjectId && !loading && projects.length > 0) {
-            console.log('Attempting to open Kanban for project:', kanbanProjectId);
-            // Loose equality to handle string/number differences if any
-            const project = projects.find(p => p.id == Number(kanbanProjectId));
-
-            if (project) {
-                console.log('Project found, opening modal:', project.company_display_name);
-                setSelectedProjectForKanban(project);
-                // Optional: Clear the param so it doesn't reopen on refresh?
-                // navigate('/projects', { replace: true });
-            } else {
-                console.warn('Project not found for ID:', kanbanProjectId);
-            }
-        }
-    }, [searchParams, projects, loading]);
+        const id = searchParams.get('kanban');
+        if (id === null || loading || loadError) return;
+        const project = projects.find(item => String(item.id) === id);
+        setSelectedProjectForKanban(project ?? null);
+        setKanbanUnavailable(!project);
+        const remaining = new URLSearchParams(searchParams);
+        remaining.delete('kanban');
+        setSearchParams(remaining, { replace: true });
+    }, [searchParams, setSearchParams, projects, loading, loadError]);
 
     const handleSort = (key: SortKey) => {
         setSortConfig(current => ({
@@ -306,7 +301,18 @@ const Projects: React.FC = () => {
                 </div>
             </div>
 
-            {loading ? (
+            {kanbanUnavailable && (
+                <div role="status" className="flex items-center justify-between gap-3 p-4 text-sm">
+                    O projeto solicitado não está disponível entre os projetos ativos.
+                    <button className="underline" onClick={() => setKanbanUnavailable(false)}>Fechar</button>
+                </div>
+            )}
+            {loadError ? (
+                <div role="alert" className="p-6 text-center">
+                    Não foi possível carregar os projetos.{' '}
+                    <button className="underline" onClick={fetchProjects}>Tentar novamente</button>
+                </div>
+            ) : loading ? (
                 <div className="p-12 text-center text-slate-400">Carregando projetos...</div>
             ) : projects.length === 0 ? (
                 <div className="p-12 text-center text-slate-400 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
@@ -463,6 +469,7 @@ const Projects: React.FC = () => {
                 </div>
             )}
             <KanbanBoardModal
+                key={selectedProjectForKanban?.id}
                 isOpen={!!selectedProjectForKanban}
                 onClose={() => setSelectedProjectForKanban(null)}
                 project={selectedProjectForKanban}

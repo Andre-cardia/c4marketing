@@ -58,14 +58,14 @@ const assets = new Map(output.map(file => ['/' + file.fileName, file]));
 const pages = new Map(output.filter(file => file.facadeModuleId?.includes('/pages/'))
     .map(file => ['/' + file.fileName, file.name]));
 
-async function fixture(role) {
+async function fixture(role, now = Date.now()) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
     const user = { id: '11111111-1111-4111-8111-111111111111', email: 'teste@example.test', aud: 'authenticated', user_metadata: {} };
     const session = { user, token_type: 'bearer', access_token: 'fake-token', refresh_token: 'fake-refresh',
-        expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600 };
-    const state = { role, populated: false, modules: new Set(), errors: [] };
+        expires_in: 3600, expires_at: Math.floor(now / 1000) + 3600 };
+    const state = { role, populated: false, accessWrites: 0, monthPages: [], reads: [], modules: new Set(), errors: [] };
     page.on('pageerror', error => state.errors.push(error.message));
     page.on('console', message => {
         if (message.text().includes('AppErrorBoundary caught')) state.errors.push(message.text());
@@ -86,6 +86,7 @@ async function fixture(role) {
         if (origin === 'https://cdn.tailwindcss.com') {
             return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind = {};' });
         }
+        if (origin === 'https://api.cal.com') state.errors.push('Consulta direta ao Cal.com');
         if (origin !== api) return route.abort();
         const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -95,6 +96,19 @@ async function fixture(role) {
                 return route.fulfill({ status: 403, headers, json: { message: 'Sessão expirada' } });
             }
             return route.fulfill({ headers, json: pathname.endsWith('/token') ? session : user });
+        }
+        if (pathname === '/functions/v1/team-calendar') {
+            state.reads.push('calendar');
+            assert.equal(request.postDataJSON().action, 'list');
+            return route.fulfill({ headers, json: { bookings: [{
+                id: 123, uid: 'booking-123', title: 'Reunião simulada', status: 'ACCEPTED',
+                startTime: new Date(Date.now() + 3600000).toISOString(),
+                endTime: new Date(Date.now() + 7200000).toISOString(), attendees: [], meetingUrl: '',
+            }] } });
+        }
+        if (pathname.endsWith('/dashboard_task_indicators')) {
+            state.reads.push('indicators');
+            return route.fulfill({ headers, json: { active: 42, deliveries: 17, months: {} } });
         }
         if (pathname.endsWith('/query_memory_slo') || pathname.endsWith('/query_task_telemetry')) {
             return route.fulfill({ headers, contentType: 'application/json', body: 'null' });
@@ -108,6 +122,29 @@ async function fixture(role) {
             project_tasks: [{ id: 3, project_id: 7, title: 'Tarefa de teste', status: 'in_progress', priority: 'low' }],
         };
         const table = pathname.split('/').at(-1);
+        if (request.method() === 'GET') state.reads.push(table);
+        const params = new URL(request.url()).searchParams;
+        if (table === 'access_logs' && request.method() === 'POST') state.accessWrites++;
+        if (table === 'access_logs' && params.has('accessed_at')) {
+            const offset = Number(params.get('offset'));
+            state.monthPages.push(offset);
+            const count = Math.min(Number(params.get('limit')), 503 - offset);
+            return route.fulfill({ headers: { ...headers, 'access-control-expose-headers': 'content-range',
+                'content-range': `${offset}-${offset + count - 1}/503` },
+                json: Array.from({ length: count }, (_, index) => ({ id: offset + index, user_id: user.id, user_email: user.email })) });
+        }
+        if (state.work && table === 'project_tasks') {
+            if (state.failTasks) return route.fulfill({ status: 400, headers, json: { message: 'Falha simulada' } });
+            const task = { project_id: 7, assignee: 'Teste C4', priority: 'high', status: 'in_progress' };
+            return route.fulfill({ headers, json: [
+                { ...task, id: 'a', title: 'Prazo de hoje', due_date: '2026-12-15T00:00:00.000Z' },
+                { ...task, id: 'b', title: 'Tarefa atrasada', due_date: '2026-12-14' },
+                { ...task, id: 'c', title: 'Em pausa', due_date: '2026-12-14', status: 'paused' },
+                { ...task, id: 'd', title: 'Finalizada', due_date: '2026-12-12', status: 'done' },
+                { ...task, id: 'e', title: 'Outro responsável', due_date: null, assignee: 'Teste C4 Júnior' },
+                { ...task, id: 'f', title: 'Outro projeto', due_date: '2026-12-15', project_id: 8 },
+            ] });
+        }
         const items = (state.populated || table === 'app_users') ? rows[table] || [] : [];
         const single = request.headers().accept?.includes('vnd.pgrst.object');
         return route.fulfill({ headers, json: single ? items[0] ?? null : items });
@@ -142,21 +179,39 @@ async function check(role) {
             await count(page.locator('button[title="Segundo Cérebro"]:not([aria-label])'), role === 'gestor', 'widget');
             if (internal.includes(role)) {
                 const canOpen = projects.includes(role);
+                await count(page.getByRole('button', { name: 'Relatório', exact: true }), role === 'gestor', 'relatório de acessos');
+                await count(page.getByText('Acessos Recentes', { exact: true }), role === 'gestor', 'acessos recentes');
+                await count(page.getByText('Prioridades', { exact: true }), canOpen, 'prioridades');
+                assert.equal(state.reads.includes('access_logs'), role === 'gestor', role + ' consultas de acessos');
                 await count(page.getByText('Ver Todos os Projetos'), canOpen, 'projetos');
                 await count(page.locator('[title="Ver Kanban"]'), false, 'sem tarefas');
                 await page.getByText('Ver Agenda Completa').click();
                 await text('Agenda da Equipe');
+                await text('Reunião simulada');
                 assert.equal(page.url(), site + '/meetings');
                 await page.goto(site + '/agenda');
                 await text('Agenda da Equipe');
+                await text('Reunião simulada');
                 assert.equal(page.url(), site + '/meetings');
                 state.populated = true;
-                await page.goto(site + home);
-                await text('Projeto Exemplo');
+                state.reads.length = 0;
+                await page.goto(site + home + (canOpen ? '' : '?task_id=3'));
+                if (canOpen) {
+                    await text('Projeto Exemplo');
+                } else {
+                    await page.locator('main').getByText(/^42 em andamento/).waitFor();
+                    await page.waitForURL(site + home);
+                    await count(page.getByText('Editar Tarefa', { exact: true }), false, 'atalho de tarefa');
+                    await count(page.getByText('Projeto Exemplo'), false, 'identificação do projeto');
+                    assert(state.reads.includes('indicators'));
+                    assert(!state.reads.includes('project_tasks') && !state.reads.includes('acceptances'));
+                }
                 await count(page.locator('[title="Ver Kanban"]'), canOpen, 'Kanban');
                 if (canOpen) {
                     await page.locator('[title="Ver Kanban"]').click();
-                    await page.waitForURL(site + '/projects?kanban=7');
+                    await text('Quadro de Tarefas');
+                    await page.waitForURL(site + '/projects');
+                    await page.getByRole('button', { name: 'Fechar Kanban' }).click();
                     await page.goto(site + '/projects');
                     await text('Serviço adicional');
                     await count(page.locator('button[title="Tráfego"]'), true, 'serviço com tela');
@@ -176,6 +231,16 @@ async function check(role) {
                 await count(page.getByText('Nova Proposta', { exact: true }), role === 'gestor', 'nova / lista');
                 await count(page.locator('a[href="/client/preview/7"]'), role !== 'comercial', 'prévia');
                 state.populated = false;
+            }
+            if (role !== 'cliente') {
+                state.reads.length = 0;
+                await page.goto(site + '/account');
+                await text('Minha Conta');
+                await count(page.getByText('Minhas Tarefas', { exact: true }), projects.includes(role), 'minhas tarefas');
+                await count(page.getByText('Agenda da Equipe', { exact: true }), internal.includes(role), 'agenda da equipe');
+                if (internal.includes(role)) await text('Reunião simulada');
+                if (!projects.includes(role)) assert(!state.reads.includes('project_tasks'));
+                if (role === 'leitor') assert(!state.reads.includes('calendar'));
             }
             if (role === 'leitor') {
                 await page.setViewportSize({ width: 390, height: 844 });
@@ -204,10 +269,71 @@ async function check(role) {
             if (!permitted && module !== target) assert(!state.modules.has(module), 'Tela negada carregada em ' + path);
             if (!permitted && role) await page.getByRole('status').filter({ hasText: 'Seu perfil não permite' }).waitFor();
             assert.deepEqual(state.errors, [], path + ' ' + state.errors.join(' '));
+            if (role !== 'gestor') assert(!state.reads.includes('access_logs'), role + ' acessos em ' + path);
+            if (!projects.includes(role)) assert(!state.reads.includes('project_tasks'), role + ' tarefas em ' + path);
+            if (!internal.includes(role)) assert(!state.reads.includes('calendar'), role + ' agenda em ' + path);
         }
         console.log((role || 'sem login') + ' OK — ' + routes.length + ' rotas');
     } catch (error) {
         console.error(role, page.url(), [...state.modules], state.errors, (await page.locator('body').innerText()).slice(0, 350));
+        throw error;
+    } finally {
+        await context.close();
+    }
+}
+
+async function checkDashboard() {
+    const now = new Date('2026-12-15T19:00:00Z');
+    const { context, page, state } = await fixture('gestor', now.getTime());
+    try {
+        state.populated = state.work = true;
+        await page.clock.setFixedTime(now);
+        await login(page);
+        await page.getByText('Tarefa atrasada', { exact: true }).waitFor();
+        await page.getByText('1 Atrasada', { exact: true }).waitFor();
+        assert.equal(await page.getByText('Em pausa', { exact: true }).count(), 0);
+        assert.equal(await page.getByText('Outro projeto', { exact: true }).count(), 0);
+        assert.equal(state.accessWrites, 1);
+        await page.getByRole('button', { name: 'Relatório', exact: true }).click();
+        const line = page.locator('tr').filter({ hasText: 'teste@example.test' });
+        await line.getByText('503', { exact: true }).waitFor();
+        assert.deepEqual(state.monthPages, [0, 500]);
+        assert.deepEqual((await line.locator('td').allTextContents()).slice(1).map(t => t.trim()), ['503', '4', '1', '1']);
+        await page.goto(site + '/dashboard?task_id=a&origem=teste');
+        await page.getByText('Editar Tarefa', { exact: true }).waitFor();
+        await page.waitForURL(site + '/dashboard?origem=teste');
+        assert.equal(await page.locator('input[type=date]').inputValue(), '2026-12-15');
+        await page.goto(site + '/dashboard?task_id=f');
+        await page.getByText(/A tarefa solicitada não está disponível/).waitFor();
+        await page.goto(site + '/account');
+        await page.getByText('Prazo de hoje', { exact: true }).waitFor();
+        const pending = page.locator('tr').filter({ hasText: 'Prazo de hoje' });
+        await pending.getByText('15/12/2026').waitFor();
+        assert.equal(await page.getByText('Outro responsável', { exact: true }).count(), 0);
+        assert.equal(await page.getByText('Em pausa', { exact: true }).count(), 0);
+        await page.goto(site + '/projects?kanban=7&origem=teste');
+        await page.getByText('Quadro de Tarefas').waitFor();
+        await page.waitForURL(site + '/projects?origem=teste');
+        await page.getByText('15/12/2026', { exact: true }).first().waitFor();
+        await page.getByRole('button', { name: 'Fechar Kanban' }).click();
+        await page.reload();
+        await page.getByText('Serviço adicional').waitFor();
+        assert.equal(await page.getByText('Quadro de Tarefas').count(), 0);
+        await page.goto(site + '/projects?kanban=404');
+        await page.getByText(/O projeto solicitado não está disponível/).waitFor();
+        state.failTasks = true;
+        await page.goto(site + '/dashboard');
+        await page.getByText(/Não foi possível atualizar os indicadores/).waitFor();
+        await page.getByText('Prioridades indisponíveis.', { exact: true }).waitFor();
+        assert.equal(await page.getByText('Nenhuma tarefa crítica pendente.').count(), 0);
+        state.failTasks = false;
+        await page.getByText('Tentar novamente', { exact: true }).click();
+        await page.getByText('Tarefa atrasada', { exact: true }).waitFor();
+        assert.equal(state.accessWrites, 1);
+        assert.deepEqual(state.errors, []);
+        console.log('Dashboard, relatório com 503 acessos, Minha Conta, Kanban e falha de leitura OK.');
+    } catch (error) {
+        console.error('Dashboard', page.url(), state.errors, state.monthPages, (await page.locator('body').innerText()).slice(0, 1100));
         throw error;
     } finally {
         await context.close();
@@ -246,6 +372,7 @@ async function checkSession() {
 
 const browser = await chromium.launch({ channel: existsSync(chromium.executablePath()) ? undefined : 'chrome' });
 try {
+    await checkDashboard();
     await checkSession();
     const results = await Promise.allSettled([...Object.keys(homes), null].map(check));
     const failures = results.filter(result => result.status === 'rejected');

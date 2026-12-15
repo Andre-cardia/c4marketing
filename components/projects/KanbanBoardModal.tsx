@@ -1,3 +1,4 @@
+import { formatDeadline } from '../../lib/taskMetrics';
 import React, { useEffect, useState } from 'react';
 import { X, Plus, Calendar, User, AlertCircle, CheckCircle, PauseCircle, Clock, PlayCircle, Briefcase } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -83,6 +84,7 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
     const { fullName } = useUserRole();
     const [tasks, setTasks] = useState<Task[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [editingTask, setEditingTask] = useState<Task | undefined>(undefined);
     const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -100,13 +102,15 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
     const fetchTasks = async () => {
         if (!project) return;
         setLoading(true);
-        const { data } = await supabase
+        setLoadError(false);
+        const { data, error } = await supabase
             .from('project_tasks')
             .select('*')
             .eq('project_id', project.id)
             .order('created_at', { ascending: false });
 
-        if (data) setTasks(data as Task[]);
+        setLoadError(!!error || !data);
+        setTasks((data ?? []) as Task[]);
         setLoading(false);
     };
 
@@ -210,6 +214,7 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
                             <span className="hidden sm:inline">Agendar</span>
                         </button>
                         <button
+                            aria-label="Fechar Kanban"
                             onClick={onClose}
                             className="p-2 rounded-c4 text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-all"
                         >
@@ -220,7 +225,12 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
 
                 {/* Board */}
                 <div className="flex-1 overflow-x-auto overflow-y-hidden p-5">
-                    {loading ? (
+                    {loadError ? (
+                        <div role="alert" className="p-6 text-center">
+                            Não foi possível carregar o quadro.{' '}
+                            <button className="underline" onClick={fetchTasks}>Tentar novamente</button>
+                        </div>
+                    ) : loading ? (
                         <div className="flex items-center justify-center h-full text-neutral-400 text-sm">
                             Carregando tarefas...
                         </div>
@@ -301,7 +311,7 @@ const KanbanBoardModal: React.FC<KanbanBoardModalProps> = ({ isOpen, onClose, pr
                                                                 {task.due_date && (
                                                                     <div className="flex items-center gap-1">
                                                                         <Calendar size={10} />
-                                                                        <span>{new Date(task.due_date).toLocaleDateString('pt-BR')}</span>
+                                                                        <span>{formatDeadline(task.due_date)}</span>
                                                                     </div>
                                                                 )}
                                                             </div>

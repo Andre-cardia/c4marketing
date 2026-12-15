@@ -31,7 +31,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, path }) => {
                     <button className="font-bold underline" onClick={() => setDismissed(key)}>Fechar</button>
                 </div>
             )}
-            {children}
+            <React.Fragment key={userRole}>{children}</React.Fragment>
         </>
     );
 };
