@@ -15,11 +15,12 @@ const google = {
     encryptionKey: env('C4_AGENDA_ENCRYPTION_KEY'),
     redirect: endpoint,
 };
-// A Agenda usa uma caixa própria, inclusive para os códigos de confirmação.
-const host = env('C4_AGENDA_SMTP_HOST');
-const port = Number(env('C4_AGENDA_SMTP_PORT') || 465);
-const pass = env('C4_AGENDA_SMTP_PASSWORD');
-const user = env('C4_AGENDA_SMTP_USER');
+// Selecione todas as credenciais da mesma caixa, inclusive para os códigos.
+const smtpPrefix = env('C4_AGENDA_SMTP_PROFILE') === 'contratos' ? 'C4_SMTP_' : 'C4_AGENDA_SMTP_';
+const host = env(smtpPrefix + 'HOST');
+const port = Number(env(smtpPrefix + 'PORT') || 465);
+const pass = env(smtpPrefix + 'PASSWORD');
+const user = env(smtpPrefix + 'USER');
 const site = env('C4_AGENDA_ORIGIN') || 'https://sistema.c4marketing.com.br';
 const transport = nodemailer.createTransport({
     name: new URL(site).hostname,
