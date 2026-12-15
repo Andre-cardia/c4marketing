@@ -113,7 +113,10 @@ export default function PublicAgenda() {
                 </section>
                 <p className="p-5 text-sm text-neutral-500">
                     Usamos seus dados para organizar a reunião e enviar avisos. Guarde o link de gerenciamento em
-                    sigilo.
+                    sigilo.{' '}
+                    <a href="/privacidade-agenda.html" target="_blank" rel="noopener noreferrer" className="underline">
+                        Política de privacidade
+                    </a>
                 </p>
             </div>
         </main>

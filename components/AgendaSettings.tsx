@@ -211,12 +211,20 @@ export default function AgendaSettings() {
             )}
             <div className="border-t pt-4 space-y-2 text-sm dark:border-neutral-700">
                 <h3 className="font-bold">Google Agenda e Meet</h3>
-                <p>
-                    {saved?.google_email ||
-                        (google
-                            ? 'Conecte a agenda principal para bloquear horários ocupados e criar links do Meet nas novas reuniões.'
-                            : 'Integração Google aguardando configuração. As reservas da C4 funcionam sem ela.')}
-                </p>
+                {saved?.google_email && <p>{saved.google_email}</p>}
+                {google ? (
+                    <p>
+                        A Agenda C4 usa seu e-mail e consulta os horários ocupados da agenda principal para
+                        evitar conflitos. O Google permite ver, criar, alterar e excluir eventos nas agendas
+                        que pertencem a você. A C4 usa essa permissão para sincronizar suas reservas e gerar
+                        links do Meet.{' '}
+                        <a href="/privacidade-agenda.html" target="_blank" rel="noopener noreferrer" className="underline">
+                            Política de privacidade
+                        </a>
+                    </p>
+                ) : (
+                    <p>Integração Google aguardando configuração. As reservas da C4 funcionam sem ela.</p>
+                )}
                 {google && saved?.google_email && (
                     <button className="mr-4 underline" disabled={busy} onClick={() => act('connect')}>
                         Reconectar mesma conta
