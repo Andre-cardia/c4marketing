@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { accessPath } from '../lib/accessReturn';
-import { recoveryLink } from '../lib/recoveryLink';
+import { recoveryLink, recoveryDestination } from '../lib/recoveryLink';
 import { AccessLayout, PasswordField } from '../components/AccessLayout';
 
 type Identity = { id: string; email: string };
@@ -14,7 +14,7 @@ async function validateLink(link: ReturnType<typeof recoveryLink>): Promise<Iden
     const access = hash.get('access_token');
     const refresh = hash.get('refresh_token');
     const code = query.get('code');
-    const token = query.get('token_hash');
+    const token = hash.get('token_hash') || query.get('token_hash');
     const result = token && (type === 'recovery' || type === 'invite')
         ? await supabase.auth.verifyOtp({ type, token_hash: token })
         : code ? await supabase.auth.exchangeCodeForSession(code)
@@ -36,7 +36,10 @@ export default function SetPassword() {
 function RecoveryForm() {
     const navigate = useNavigate();
     const [link] = useState(() => recoveryLink(window.location));
-    const destination = link.query.get('returnTo');
+    const destination = recoveryDestination(link, window.location.origin);
+    // O pré-carregamento de um e-mail não deve consumir a credencial.
+    const [confirmLink, setConfirmLink] = useState(() =>
+        !link.error && link.type === 'recovery' && !!link.hash.get('token_hash'));
     const login = accessPath('/', destination);
     const [identity, setIdentity] = useState<Identity | null>();
     const [password, setPassword] = useState('');
@@ -56,12 +59,13 @@ function RecoveryForm() {
             clean.searchParams.set('type', 'recovery');
             window.history.replaceState(window.history.state, '', clean.pathname + clean.search);
         }
+        if (confirmLink) return;
         validation.current ??= validateLink(link).catch(() => null);
         void validation.current.then(user => {
             if (active) setIdentity(user);
         });
         return () => { active = false; };
-    }, [link, destination]);
+    }, [link, destination, confirmLink]);
 
     useEffect(() => {
         if (!saved) return;
@@ -93,6 +97,16 @@ function RecoveryForm() {
             setLoading(false);
         }
     };
+
+    if (confirmLink) return <AccessLayout title="Definir senha">
+        <p>Continue para validar o link e escolher sua senha. Se você não pediu acesso, feche esta página.</p>
+        <button type="button" className="c4-primary w-full" onClick={() => setConfirmLink(false)}>
+            Continuar para definir senha
+        </button>
+        <div className="c4-access-links">
+            <button onClick={() => navigate(login, { replace: true })}>Voltar ao login</button>
+        </div>
+    </AccessLayout>;
 
     return <AccessLayout title="Recuperação de Senha">
         {identity === undefined ? <p role="status">Validando link de recuperação…</p>

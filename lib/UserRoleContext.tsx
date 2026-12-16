@@ -127,7 +127,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 setProfile(emptyProfile);
                 setAccessError(null);
                 setLoading(false);
-            } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+            } else if (event === 'SIGNED_IN' || event === 'PASSWORD_RECOVERY' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
                 if (event === 'TOKEN_REFRESHED' && refreshing.current) return;
                 generation.current++;
                 if (session?.user.id !== identity.current) {
