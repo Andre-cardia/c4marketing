@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import AgendaSettings from '../components/AgendaSettings';
 import { canAccess } from '../lib/navigation';
 import { activeStatuses, formatDeadline, isAssignedTo, isOverdue } from '../lib/taskMetrics';
@@ -304,17 +305,16 @@ const Account: React.FC = () => {
 
     return (
         <div className="space-y-8">
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-white mb-8">Minha Conta</h1>
+            <PageHeading section="Configurações" title="Minha Conta" />
 
-            <div className={canViewCalendar ? "grid grid-cols-1 lg:grid-cols-3 gap-8" : "max-w-xl mx-auto"}>
+            <div className={canViewCalendar ? "grid grid-cols-1 lg:grid-cols-3 gap-8" : "max-w-xl"}>
 
                 {/* Left Column: Profile & Password */}
                 <div className="space-y-6">
                     {/* Profile Section */}
                     <div className="bg-white dark:bg-neutral-900 rounded-2xl shadow-sm border border-neutral-200 dark:border-neutral-800 overflow-hidden">
-                        <div className="h-24 bg-gradient-to-r from-brand-coral to-pink-600 opacity-90"></div>
                         <div className="px-6 pb-6">
-                            <div className="relative flex justify-center -mt-12 mb-4">
+                            <div className="relative flex justify-center pt-6 mb-4">
                                 <div className="relative group">
                                     <div className="w-24 h-24 rounded-full border-4 border-white dark:border-neutral-900 bg-neutral-200 overflow-hidden">
                                         {contextAvatarUrl ? (
@@ -341,7 +341,7 @@ const Account: React.FC = () => {
 
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1.5">Nome Completo</label>
+                                    <label className="block text-sm font-medium mb-1.5">Nome Completo</label>
                                     <input
                                         type="text"
                                         value={fullName}
@@ -350,27 +350,27 @@ const Account: React.FC = () => {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1.5">E-mail</label>
+                                    <label className="block text-sm font-medium mb-1.5">E-mail</label>
                                     <input
                                         type="text"
                                         value={email || ''}
                                         disabled
-                                        className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-400 cursor-not-allowed text-sm"
+                                        className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 cursor-not-allowed text-sm"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold text-neutral-500 uppercase tracking-wider mb-1.5">Função</label>
+                                    <label className="block text-sm font-medium mb-1.5">Função</label>
                                     <input
                                         type="text"
                                         value={getRoleLabel(userRole)}
                                         disabled
-                                        className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-400 cursor-not-allowed text-sm"
+                                        className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 cursor-not-allowed text-sm"
                                     />
                                 </div>
                                 <button
                                     onClick={handleSaveProfile}
                                     disabled={saving}
-                                    className="w-full py-2.5 text-sm font-bold text-brand-coral hover:text-white transition-colors bg-brand-coral/10 hover:bg-brand-coral rounded-xl border border-brand-coral/20 flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                                    className="c4-primary w-full"
                                 >
                                     {saving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
                                     Salvar Alterações

@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import PageHeading from '../components/PageHeading';
 import { useUserRole } from '../lib/UserRoleContext';
 import {
-    ArrowLeft, TrendingUp, TrendingDown, DollarSign, Users, BarChart3,
+    TrendingUp, TrendingDown, DollarSign, Users, BarChart3,
     Percent, Activity, Send, Bot, Loader2, ChevronDown, ArrowUpRight,
     ArrowDownRight, MessageSquare, X, Minus
 } from 'lucide-react';
@@ -57,16 +57,16 @@ const MRRLineChart: React.FC<{ months: MonthlyMetrics[]; comparisonMonths?: Mont
             {gridValues.map((val, i) => (
                 <g key={i}>
                     <line x1={padding.left} y1={getY(val)} x2={width - padding.right} y2={getY(val)}
-                        stroke="currentColor" className="text-neutral-800" strokeDasharray="4 4" strokeWidth={0.5} />
+                        stroke="currentColor" className="text-neutral-300 dark:text-neutral-700" strokeDasharray="4 4" strokeWidth={0.5} />
                     <text x={padding.left - 8} y={getY(val) + 4} textAnchor="end"
-                        className="fill-neutral-500 text-[10px]">{formatCompact(val)}</text>
+                        className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">{formatCompact(val)}</text>
                 </g>
             ))}
 
             {/* Month labels */}
             {months.map((m, i) => (
                 <text key={i} x={getX(i)} y={height - 8} textAnchor="middle"
-                    className="fill-neutral-500 text-[10px] font-medium">{m.monthLabel}</text>
+                    className="fill-neutral-500 dark:fill-neutral-400 text-[10px] font-medium">{m.monthLabel}</text>
             ))}
 
             {/* Comparison line */}
@@ -121,9 +121,9 @@ const RevenueBarChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => 
                 return (
                     <g key={i}>
                         <line x1={padding.left} y1={y} x2={width - padding.right} y2={y}
-                            stroke="currentColor" className="text-neutral-800" strokeDasharray="4 4" strokeWidth={0.5} />
+                            stroke="currentColor" className="text-neutral-300 dark:text-neutral-700" strokeDasharray="4 4" strokeWidth={0.5} />
                         <text x={padding.left - 8} y={y + 4} textAnchor="end"
-                            className="fill-neutral-500 text-[10px]">{formatCompact(val)}</text>
+                            className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">{formatCompact(val)}</text>
                     </g>
                 );
             })}
@@ -151,16 +151,16 @@ const RevenueBarChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => 
                         </rect>
                         {/* Month label */}
                         <text x={x + barWidth / 2} y={height - 8} textAnchor="middle"
-                            className="fill-neutral-500 text-[10px] font-medium">{m.monthLabel}</text>
+                            className="fill-neutral-500 dark:fill-neutral-400 text-[10px] font-medium">{m.monthLabel}</text>
                     </g>
                 );
             })}
 
             {/* Legend */}
             <rect x={width - 180} y={8} width={10} height={10} rx={2} fill="#10b981" />
-            <text x={width - 166} y={17} className="fill-slate-400 text-[10px]">Recorrente</text>
+            <text x={width - 166} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Recorrente</text>
             <rect x={width - 100} y={8} width={10} height={10} rx={2} fill="#3b82f6" />
-            <text x={width - 86} y={17} className="fill-slate-400 text-[10px]">Setup</text>
+            <text x={width - 86} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Setup</text>
         </svg>
     );
 };
@@ -201,16 +201,16 @@ const ConversionFunnelChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months 
                         )}
                         {/* Month */}
                         <text x={groupX + barWidth + 2} y={height - 8} textAnchor="middle"
-                            className="fill-neutral-500 text-[10px] font-medium">{m.monthLabel}</text>
+                            className="fill-neutral-500 dark:fill-neutral-400 text-[10px] font-medium">{m.monthLabel}</text>
                     </g>
                 );
             })}
 
             {/* Legend */}
             <rect x={width - 180} y={8} width={10} height={10} rx={2} fill="#64748b" opacity={0.6} />
-            <text x={width - 166} y={17} className="fill-slate-400 text-[10px]">Propostas</text>
+            <text x={width - 166} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Propostas</text>
             <rect x={width - 100} y={8} width={10} height={10} rx={2} fill="#10b981" />
-            <text x={width - 86} y={17} className="fill-slate-400 text-[10px]">Aceitas</text>
+            <text x={width - 86} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Aceitas</text>
         </svg>
     );
 };
@@ -246,16 +246,16 @@ const ChurnChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => {
                         </rect>
                         {/* Month */}
                         <text x={groupX + barWidth + 2} y={height - 8} textAnchor="middle"
-                            className="fill-neutral-500 text-[10px] font-medium">{m.monthLabel}</text>
+                            className="fill-neutral-500 dark:fill-neutral-400 text-[10px] font-medium">{m.monthLabel}</text>
                     </g>
                 );
             })}
 
             {/* Legend */}
             <rect x={width - 180} y={8} width={10} height={10} rx={2} fill="#10b981" />
-            <text x={width - 166} y={17} className="fill-slate-400 text-[10px]">Novos</text>
+            <text x={width - 166} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Novos</text>
             <rect x={width - 100} y={8} width={10} height={10} rx={2} fill="#ef4444" />
-            <text x={width - 86} y={17} className="fill-slate-400 text-[10px]">Churn</text>
+            <text x={width - 86} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Churn</text>
         </svg>
     );
 };
@@ -269,24 +269,24 @@ const KPICard: React.FC<{
     icon: React.ReactNode;
     subtitle?: string;
 }> = ({ title, value, change, icon, subtitle }) => (
-    <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-5 relative overflow-hidden group hover:border-neutral-700 transition-all">
+    <div className="c4-panel p-5 relative overflow-hidden group hover:border-neutral-700 transition-all">
         <div className="flex items-start justify-between mb-3">
-            <div className="p-2 bg-slate-800 rounded-lg group-hover:bg-slate-700 transition-colors">
+            <div className="p-2 bg-neutral-100 dark:bg-neutral-800 rounded-lg transition-colors">
                 {icon}
             </div>
             {change !== undefined && (
                 <div className={`flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-lg ${change >= 0
-                    ? 'text-emerald-400 bg-emerald-400/10'
-                    : 'text-red-400 bg-red-400/10'
+                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-400/10'
+                    : 'text-red-700 dark:text-red-400 bg-red-400/10'
                     }`}>
                     {change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
                     {Math.abs(change)}%
                 </div>
             )}
         </div>
-        <p className="text-xl font-black text-white leading-none mb-1">{value}</p>
-        <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{title}</p>
-        {subtitle && <p className="text-[10px] text-slate-600 mt-1">{subtitle}</p>}
+        <p className="text-xl font-black text-neutral-900 dark:text-white leading-none mb-1">{value}</p>
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-400">{title}</p>
+        {subtitle && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{subtitle}</p>}
     </div>
 );
 
@@ -454,7 +454,6 @@ const CommercialChatbot: React.FC<{
 // ─── Main Page Component ─────────────────────────────────────────────────────
 
 const CommercialDashboard: React.FC = () => {
-    const navigate = useNavigate();
     const { loading: roleLoading } = useUserRole();
 
     const currentYear = new Date().getFullYear();
@@ -483,7 +482,7 @@ const CommercialDashboard: React.FC = () => {
 
     if (roleLoading) {
         return (
-            <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+            <div className="min-h-[60vh] flex items-center justify-center">
                 <Loader2 className="w-8 h-8 text-brand-coral animate-spin" />
             </div>
         );
@@ -491,25 +490,7 @@ const CommercialDashboard: React.FC = () => {
 
     return (
         <div className="space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-                <div>
-                    <button
-                        onClick={() => navigate('/dashboard')}
-                        className="flex items-center gap-2 text-slate-500 hover:text-brand-coral mb-4 transition-colors group"
-                    >
-                        <ArrowLeft size={20} className="group-hover:-translate-x-1 transition-transform" />
-                        Voltar ao Dashboard
-                    </button>
-                    <h1 className="text-3xl font-bold text-white flex items-center gap-3">
-                        <BarChart3 className="w-8 h-8 text-brand-coral" />
-                        Dashboard Financeiro
-                    </h1>
-                    <p className="text-slate-400 mt-1">
-                        Métricas de evolução comercial — Exercício {selectedYear}
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-3">
+            <PageHeading section="Comercial" title="Financeiro">
                     <button
                         onClick={async () => {
                             if (!context) return;
@@ -541,12 +522,11 @@ ${context.months.map(m =>
                                 console.error(e);
                             }
                         }}
-                        className="flex items-center gap-2 px-4 py-2 bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 rounded-xl hover:bg-indigo-600 hover:text-white transition-all text-sm font-bold"
+                        className="c4-primary self-end" disabled={!context || loading}
                     >
                         <Bot size={16} />
                         Salvar no Cérebro
                     </button>
-                </div>
 
                 {/* Year selectors */}
                 <div className="flex items-center gap-3">
@@ -554,9 +534,9 @@ ${context.months.map(m =>
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Exercício</label>
                         <div className="relative">
                             <select
-                                value={selectedYear}
+                                aria-label="Exercício" value={selectedYear}
                                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                                className="appearance-none bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 pr-8 text-sm font-bold text-white cursor-pointer focus:border-brand-coral outline-none transition-colors"
+                                className="appearance-none bg-white min-h-11 px-4 pr-9 text-sm font-medium cursor-pointer"
                             >
                                 {years.map(y => <option key={y} value={y}>{y}</option>)}
                             </select>
@@ -568,9 +548,9 @@ ${context.months.map(m =>
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Comparar com</label>
                         <div className="relative">
                             <select
-                                value={comparisonYear || ''}
+                                aria-label="Comparar com" value={comparisonYear || ''}
                                 onChange={(e) => setComparisonYear(e.target.value ? Number(e.target.value) : undefined)}
-                                className="appearance-none bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 pr-8 text-sm font-bold text-white cursor-pointer focus:border-brand-coral outline-none transition-colors"
+                                className="appearance-none bg-white min-h-11 px-4 pr-9 text-sm font-medium cursor-pointer"
                             >
                                 <option value="">Nenhum</option>
                                 {years.filter(y => y !== selectedYear).map(y => <option key={y} value={y}>{y}</option>)}
@@ -579,19 +559,19 @@ ${context.months.map(m =>
                         </div>
                     </div>
                 </div>
-            </div>
+            </PageHeading>
 
             {loading ? (
                 <div className="flex items-center justify-center py-32">
                     <div className="text-center">
                         <Loader2 className="w-10 h-10 text-brand-coral animate-spin mx-auto mb-4" />
-                        <p className="text-slate-500 text-sm">Calculando métricas comerciais...</p>
+                        <p className="text-slate-600 dark:text-slate-400 text-sm">Calculando métricas comerciais...</p>
                     </div>
                 </div>
             ) : context ? (
                 <>
                     {context.blockedNonRecurringContracts > 0 && (
-                        <div className="rounded-c4 border border-amber-900/60 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
+                        <div className="rounded-c4 border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
                             <span className="font-bold">{context.blockedNonRecurringContracts} contrato(s)</span> com revisao financeira pendente.
                             <span className="ml-2">
                                 {formatCurrency(context.blockedNonRecurringRevenue)} de receita nao recorrente seguem fora da projecao ate o gestor concluir o cronograma.
@@ -600,62 +580,62 @@ ${context.months.map(m =>
                     )}
 
                     {/* KPI Cards */}
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-4 mb-8">
+                    <div className="c4-finance-grid grid gap-3 mb-8">
                         <KPICard
                             title="MRR"
                             value={formatCompact(context.currentMRR)}
                             change={context.mrrGrowth}
-                            icon={<DollarSign size={18} className="text-emerald-400" />}
+                            icon={<DollarSign size={18} className="text-emerald-700 dark:text-emerald-400" />}
                             subtitle="Receita Mensal Recorrente"
                         />
                         <KPICard
                             title="Rec. Acumulada"
                             value={formatCompact(context.accumulatedRevenue)}
-                            icon={<DollarSign size={18} className="text-emerald-400" />}
+                            icon={<DollarSign size={18} className="text-emerald-700 dark:text-emerald-400" />}
                             subtitle="Faturamento YTD (Realizado)"
                         />
                         <KPICard
                             title="ARR (Run Rate)"
                             value={formatCompact(context.actualARR)}
-                            icon={<TrendingUp size={18} className="text-amber-400" />}
+                            icon={<TrendingUp size={18} className="text-amber-700 dark:text-amber-400" />}
                             subtitle="Escala Anual (MRR x 12)"
                         />
                         <KPICard
                             title="Previsão Total"
                             value={formatCompact(context.predictedARR)}
-                            icon={<BarChart3 size={18} className="text-blue-400" />}
+                            icon={<BarChart3 size={18} className="text-blue-700 dark:text-blue-400" />}
                             subtitle="Projeção p/ fim do ano"
                         />
                         <KPICard
                             title="Conversão"
                             value={`${context.averageConversionRate}%`}
-                            icon={<Percent size={18} className="text-cyan-400" />}
+                            icon={<Percent size={18} className="text-cyan-700 dark:text-cyan-400" />}
                             subtitle="Média do exercício"
                         />
                         <KPICard
                             title="Churn"
                             value={`${context.averageChurnRate}%`}
-                            icon={<TrendingDown size={18} className="text-red-400" />}
+                            icon={<TrendingDown size={18} className="text-red-700 dark:text-red-400" />}
                             subtitle="Média mensal"
                         />
                         <KPICard
                             title="Clientes Ativos"
                             value={String(context.currentActiveClients)}
-                            icon={<Users size={18} className="text-emerald-400" />}
+                            icon={<Users size={18} className="text-emerald-700 dark:text-emerald-400" />}
                         />
                     </div>
 
                     {/* Charts Grid */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
                         {/* MRR Evolution */}
-                        <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-6">
+                        <div className="c4-panel p-6">
                             <div className="flex items-center justify-between mb-4">
-                                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                                    <TrendingUp size={16} className="text-emerald-400" />
+                                <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                                    <TrendingUp size={16} className="text-emerald-700 dark:text-emerald-400" />
                                     Evolução do MRR
                                 </h3>
                                 {comparisonYear && (
-                                    <span className="text-[10px] text-slate-500 font-medium">
+                                    <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                                         — Linha tracejada: {comparisonYear}
                                     </span>
                                 )}
@@ -664,27 +644,27 @@ ${context.months.map(m =>
                         </div>
 
                         {/* Revenue Bars */}
-                        <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-6">
-                            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-4">
-                                <BarChart3 size={16} className="text-blue-400" />
+                        <div className="c4-panel p-6">
+                            <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
+                                <BarChart3 size={16} className="text-blue-700 dark:text-blue-400" />
                                 Receita Mensal (Recorrente + Cronograma Nao Recorrente)
                             </h3>
                             <RevenueBarChart months={context.months} />
                         </div>
 
                         {/* Conversion Funnel */}
-                        <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-6">
-                            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-4">
-                                <Percent size={16} className="text-emerald-400" />
+                        <div className="c4-panel p-6">
+                            <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
+                                <Percent size={16} className="text-emerald-700 dark:text-emerald-400" />
                                 Funil de Conversão
                             </h3>
                             <ConversionFunnelChart months={context.months} />
                         </div>
 
                         {/* Churn vs New */}
-                        <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-6">
-                            <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-4">
-                                <Activity size={16} className="text-red-400" />
+                        <div className="c4-panel p-6">
+                            <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
+                                <Activity size={16} className="text-red-700 dark:text-red-400" />
                                 Churn vs. Novas Aquisições
                             </h3>
                             <ChurnChart months={context.months} />
@@ -692,15 +672,15 @@ ${context.months.map(m =>
                     </div>
 
                     {/* Monthly Detail Table */}
-                    <div className="bg-neutral-900 border border-neutral-800 rounded-c4 p-6 overflow-hidden">
-                        <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-4">
-                            <MessageSquare size={16} className="text-slate-400" />
+                    <div className="c4-panel p-6 overflow-hidden">
+                        <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
+                            <MessageSquare size={16} className="text-slate-600 dark:text-slate-300" />
                             Detalhamento Mensal — {selectedYear}
                         </h3>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-800">
+                                    <tr className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                                         <th className="py-3 px-3">Mês</th>
                                         <th className="py-3 px-3 text-right">Fat. Recorrente</th>
                                         <th className="py-3 px-3 text-right">MRR (Contratos)</th>
@@ -716,71 +696,71 @@ ${context.months.map(m =>
                                 </thead>
                                 <tbody className="text-xs">
                                     {context.months.map((m, i) => (
-                                        <tr key={i} className={`border-b border-slate-800/50 hover:bg-slate-800/30 transition-colors ${m.isForecast ? 'opacity-60' : ''}`}>
-                                            <td className="py-3 px-3 font-bold text-white">
+                                        <tr key={i} className={`border-b border-slate-200 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors ${m.isForecast ? 'opacity-60' : ''}`}>
+                                            <td className="py-3 px-3 font-bold text-neutral-900 dark:text-white">
                                                 {m.monthLabel}
                                                 {m.isForecast && (
-                                                    <span className="ml-2 text-[9px] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded font-bold">PREV</span>
+                                                    <span className="ml-2 text-[9px] text-amber-700 dark:text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded font-bold">PREV</span>
                                                 )}
                                             </td>
-                                            <td className="py-3 px-3 text-right text-emerald-400 font-medium">
+                                            <td className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-400 font-medium">
                                                 {m.isForecast ? '—' : formatCurrency(m.mrr)}
                                             </td>
-                                            <td className="py-3 px-3 text-right text-amber-400 font-medium">
+                                            <td className="py-3 px-3 text-right text-amber-700 dark:text-amber-400 font-medium">
                                                 {formatCurrency(m.forecastMRR)}
                                             </td>
-                                            <td className="py-3 px-3 text-right text-blue-400 font-medium">
+                                            <td className="py-3 px-3 text-right text-blue-700 dark:text-blue-400 font-medium">
                                                 {formatCurrency(m.setupRevenue)}
                                             </td>
-                                            <td className="py-3 px-3 text-right text-white font-bold">
+                                            <td className="py-3 px-3 text-right text-neutral-900 dark:text-white font-bold">
                                                 {formatCurrency(m.totalRevenue)}
                                             </td>
-                                            <td className="py-3 px-3 text-center text-slate-400">{m.isForecast ? '—' : m.totalProposals}</td>
-                                            <td className="py-3 px-3 text-center text-emerald-400 font-medium">{m.isForecast ? '—' : m.acceptedProposals}</td>
+                                            <td className="py-3 px-3 text-center text-slate-600 dark:text-slate-300">{m.isForecast ? '—' : m.totalProposals}</td>
+                                            <td className="py-3 px-3 text-center text-emerald-700 dark:text-emerald-400 font-medium">{m.isForecast ? '—' : m.acceptedProposals}</td>
                                             <td className="py-3 px-3 text-center">
                                                 {m.isForecast ? '—' : (
-                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${m.conversionRate >= 50 ? 'text-emerald-400 bg-emerald-400/10' :
-                                                        m.conversionRate >= 25 ? 'text-amber-400 bg-amber-400/10' :
-                                                            'text-slate-500 bg-slate-800'
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${m.conversionRate >= 50 ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-400/10' :
+                                                        m.conversionRate >= 25 ? 'text-amber-700 dark:text-amber-400 bg-amber-400/10' :
+                                                            'text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800'
                                                         }`}>
                                                         {m.conversionRate}%
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="py-3 px-3 text-center text-emerald-400 font-medium">{m.isForecast ? '—' : m.newContracts}</td>
-                                            <td className="py-3 px-3 text-center text-red-400 font-medium">{m.isForecast ? '—' : m.churnedContracts}</td>
-                                            <td className="py-3 px-3 text-center text-white font-bold">{m.isForecast ? '—' : m.activeClients}</td>
+                                            <td className="py-3 px-3 text-center text-emerald-700 dark:text-emerald-400 font-medium">{m.isForecast ? '—' : m.newContracts}</td>
+                                            <td className="py-3 px-3 text-center text-red-700 dark:text-red-400 font-medium">{m.isForecast ? '—' : m.churnedContracts}</td>
+                                            <td className="py-3 px-3 text-center text-neutral-900 dark:text-white font-bold">{m.isForecast ? '—' : m.activeClients}</td>
                                         </tr>
                                     ))}
                                     {/* Totals row */}
-                                    <tr className="border-t-2 border-slate-700 bg-slate-800/30 font-bold">
-                                        <td className="py-3 px-3 text-white">TOTAL</td>
-                                        <td className="py-3 px-3 text-right text-emerald-400">
+                                    <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/30 font-bold">
+                                        <td className="py-3 px-3 text-neutral-900 dark:text-white">TOTAL</td>
+                                        <td className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-400">
                                             {formatCurrency(context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.mrr, 0))}
                                         </td>
-                                        <td className="py-3 px-3 text-right text-amber-400">
+                                        <td className="py-3 px-3 text-right text-amber-700 dark:text-amber-400">
                                             {formatCurrency(context.months.reduce((s, m) => s + m.forecastMRR, 0))}
                                         </td>
-                                        <td className="py-3 px-3 text-right text-blue-400">
+                                        <td className="py-3 px-3 text-right text-blue-700 dark:text-blue-400">
                                             {formatCurrency(context.months.reduce((s, m) => s + m.setupRevenue, 0))}
                                         </td>
-                                        <td className="py-3 px-3 text-right text-white">
+                                        <td className="py-3 px-3 text-right text-neutral-900 dark:text-white">
                                             {formatCurrency(context.months.reduce((s, m) => s + m.totalRevenue, 0))}
                                         </td>
-                                        <td className="py-3 px-3 text-center text-slate-400">
+                                        <td className="py-3 px-3 text-center text-slate-600 dark:text-slate-300">
                                             {context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.totalProposals, 0)}
                                         </td>
-                                        <td className="py-3 px-3 text-center text-emerald-400">
+                                        <td className="py-3 px-3 text-center text-emerald-700 dark:text-emerald-400">
                                             {context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.acceptedProposals, 0)}
                                         </td>
-                                        <td className="py-3 px-3 text-center text-slate-500">—</td>
-                                        <td className="py-3 px-3 text-center text-emerald-400">
+                                        <td className="py-3 px-3 text-center text-slate-600 dark:text-slate-400">—</td>
+                                        <td className="py-3 px-3 text-center text-emerald-700 dark:text-emerald-400">
                                             {context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.newContracts, 0)}
                                         </td>
-                                        <td className="py-3 px-3 text-center text-red-400">
+                                        <td className="py-3 px-3 text-center text-red-700 dark:text-red-400">
                                             {context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.churnedContracts, 0)}
                                         </td>
-                                        <td className="py-3 px-3 text-center text-white">{context.currentActiveClients}</td>
+                                        <td className="py-3 px-3 text-center text-neutral-900 dark:text-white">{context.currentActiveClients}</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -790,7 +770,7 @@ ${context.months.map(m =>
             ) : (
                 <div className="text-center py-32">
                     <BarChart3 size={48} className="mx-auto text-slate-700 mb-4" />
-                    <p className="text-slate-500">Não foi possível carregar os dados comerciais.</p>
+                    <p className="text-slate-600 dark:text-slate-400">Não foi possível carregar os dados comerciais.</p>
                 </div>
             )}
         </div>

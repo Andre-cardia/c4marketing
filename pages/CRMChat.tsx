@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -580,23 +581,10 @@ const CRMChat: React.FC = () => {
 
   return (
     <div className="space-y-5 text-slate-900 dark:text-neutral-100">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <p className="text-[11px] font-black uppercase tracking-[0.35em] text-slate-400 dark:text-neutral-600">
-            CRM Chat
-          </p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-950 dark:text-white">
-            Central de conversas
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm text-slate-500 dark:text-neutral-400">
-            Inbox comercial estilo WhatsApp Web para operar a Evolution API, vincular conversas a leads do CRM e registrar histórico no funil.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeading section="Chat CRM" title="Conversas">
           <button
             onClick={() => loadDashboard({ preserveSelection: true })}
-            className="inline-flex items-center gap-2 rounded-c4 border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700"
+            className="c4-secondary"
           >
             <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
             Atualizar
@@ -604,7 +592,7 @@ const CRMChat: React.FC = () => {
           <button
             onClick={handleSyncInstance}
             disabled={!instance?.id || syncingInstance}
-            className="inline-flex items-center gap-2 rounded-c4 border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700"
+            className="c4-secondary"
           >
             {syncingInstance ? <Loader2 size={16} className="animate-spin" /> : <Wifi size={16} />}
             Sincronizar status
@@ -612,7 +600,7 @@ const CRMChat: React.FC = () => {
           <button
             onClick={() => handleConnectInstance('qrcode')}
             disabled={!instance?.id || connectingInstance || isReadOnly}
-            className="inline-flex items-center gap-2 rounded-c4 bg-brand-coral px-4 py-2 text-sm font-black text-white transition hover:bg-brand-coral/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="c4-primary"
           >
             {connectingInstance ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
             Gerar QR
@@ -620,13 +608,12 @@ const CRMChat: React.FC = () => {
           <button
             onClick={() => handleConnectInstance('pairing')}
             disabled={!instance?.id || connectingInstance || isReadOnly || !instanceForm.owner_number.trim()}
-            className="inline-flex items-center gap-2 rounded-c4 border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700"
+            className="c4-secondary"
           >
             {connectingInstance ? <Loader2 size={16} className="animate-spin" /> : <Phone size={16} />}
-            Gerar pairing
+            Código de pareamento
           </button>
-        </div>
-      </div>
+      </PageHeading>
 
       {(pageError || notice) && (
         <div

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import Header from '../../components/Header';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+import PageHeading from '../../components/PageHeading';
 import { ArrowLeft, BarChart, Send, CheckCircle, Settings, Users, Plus, Play, FileText, Layers, TrendingUp, Flag, Trash2, Calendar, ChevronDown, ChevronUp, User } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import SurveyAnswersModal from './traffic/SurveyAnswersModal';
@@ -422,43 +422,26 @@ const TrafficManagement: React.FC = () => {
     const isOnboardingComplete = trafficProject?.survey_status === 'completed' && trafficProject?.account_setup_status === 'completed';
 
     // Renders
-    if (loading) return <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center">Carregando...</div>;
+    if (loading) return <div className="py-24 text-center">Carregando...</div>;
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-900 pb-20">
-            <Header />
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {/* Header Section */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-                    <div>
-                        <button
-                            onClick={() => navigate('/projects')}
-                            className="flex items-center gap-2 text-slate-500 hover:text-brand-coral mb-4 transition-colors group"
-                        >
-                            <ArrowLeft size={20} className="group-hover:-translate-x-1 transition-transform" />
-                            Voltar para Projetos
-                        </button>
-                        <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                            <BarChart className="w-8 h-8 text-blue-500" />
-                            Gestão de Tráfego
-                        </h1>
-                        <p className="text-xl text-slate-600 dark:text-slate-400 mt-2 font-medium">
-                            {companyName}
-                        </p>
-                    </div>
-                </div>
-
-                {/* Onboarding Section - Corporate Look */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
-                    {/* 1. Survey - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group">
+        <div className="c4-service">
+            <PageHeading section={<Link to="/projects"><ArrowLeft size={15} />Projetos</Link>}
+                title="Gestão de tráfego" description={companyName}>
+                <button className="c4-primary" onClick={() => setShowCampaignModal(true)} disabled={!isOnboardingComplete}>
+                    <Plus size={17} />Nova campanha
+                </button>
+            </PageHeading>
+            <div className="c4-service-grid">
+                    {/* 1. Survey */}
+                    <div className="c4-panel p-5 xl:p-7">
                         <div className="flex flex-col h-full justify-between relative z-10">
                             <div>
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2 bg-slate-800 rounded-lg">
-                                        <Send className="w-6 h-6 text-slate-400" />
+                                    <div className="c4-service-icon">
+                                        <Send className="w-5 h-5" />
                                     </div>
-                                    <h3 className="text-lg font-bold text-white">Pesquisa Inicial</h3>
+                                    <h3 className="text-lg">Pesquisa Inicial</h3>
                                 </div>
                             </div>
 
@@ -469,21 +452,21 @@ const TrafficManagement: React.FC = () => {
                                         navigator.clipboard.writeText(url);
                                         alert('Link copiado para a área de transferência!');
                                     }}
-                                    className="w-full py-2.5 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                    className="c4-secondary w-full"
                                 >
                                     <Send size={16} />
                                     Enviar Pesquisa
                                 </button>
 
-                                <div className="pt-4 border-t border-slate-800">
+                                <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">STATUS</span>
+                                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">STATUS</span>
                                         {trafficProject?.survey_status === 'completed' ? (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
                                                 <CheckCircle size={12} /> Validado
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-700 dark:text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
                                                 Pendente
                                             </span>
                                         )}
@@ -493,7 +476,7 @@ const TrafficManagement: React.FC = () => {
                                         <div className="flex flex-col gap-2">
                                             <button
                                                 onClick={handleOpenSurveyModal}
-                                                className="w-full py-2 text-xs font-medium text-slate-300 hover:text-white bg-transparent border border-slate-700 hover:border-slate-600 rounded-lg transition-colors"
+                                                className="w-full py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-brand-coral bg-transparent border border-slate-200 dark:border-neutral-700 hover:border-brand-coral rounded-lg transition-colors"
                                             >
                                                 Ver Respostas Recebidas
                                             </button>
@@ -501,21 +484,21 @@ const TrafficManagement: React.FC = () => {
                                             {trafficProject.survey_status !== 'completed' ? (
                                                 <button
                                                     onClick={() => handleUpdateStatus('survey_status', 'completed')}
-                                                    className="w-full py-2 text-xs font-medium text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                                    className="w-full py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                                 >
                                                     Validar Formulário
                                                 </button>
                                             ) : (
                                                 <button
                                                     onClick={() => handleUpdateStatus('survey_status', 'pending')}
-                                                    className="flex items-center justify-center gap-1 text-[10px] text-slate-500 hover:text-slate-400 transition-colors mt-1"
+                                                    className="flex items-center justify-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-400 transition-colors mt-1"
                                                 >
                                                     <ArrowLeft size={10} /> Desvalidar Formulário
                                                 </button>
                                             )}
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-center text-slate-600 py-2">
+                                        <p className="text-xs text-center text-slate-600 dark:text-slate-400 py-2">
                                             Aguardando envio...
                                         </p>
                                     )}
@@ -524,15 +507,15 @@ const TrafficManagement: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 2. Account Setup - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group">
+                    {/* 2. Account Setup */}
+                    <div className="c4-panel p-5 xl:p-7">
                         <div className="flex flex-col h-full justify-between relative z-10">
                             <div>
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2 bg-slate-800 rounded-lg">
-                                        <Settings className="w-6 h-6 text-slate-400" />
+                                    <div className="c4-service-icon">
+                                        <Settings className="w-5 h-5" />
                                     </div>
-                                    <h3 className="text-lg font-bold text-white">Configuração</h3>
+                                    <h3 className="text-lg">Configuração</h3>
                                 </div>
                             </div>
 
@@ -543,21 +526,21 @@ const TrafficManagement: React.FC = () => {
                                         navigator.clipboard.writeText(url);
                                         alert('Link copiado para a área de transferência!');
                                     }}
-                                    className="w-full py-2.5 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                    className="c4-secondary w-full"
                                 >
                                     <Settings size={16} />
                                     Enviar Formulário
                                 </button>
 
-                                <div className="pt-4 border-t border-slate-800">
+                                <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">STATUS</span>
+                                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">STATUS</span>
                                         {trafficProject?.account_setup_status === 'completed' ? (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
                                                 <CheckCircle size={12} /> Contas Vinculadas
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-700 dark:text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
                                                 Pendente
                                             </span>
                                         )}
@@ -566,7 +549,7 @@ const TrafficManagement: React.FC = () => {
                                     <div className="flex flex-col gap-2">
                                         <button
                                             onClick={handleOpenAccessModal}
-                                            className="w-full py-2 text-xs font-medium text-slate-300 hover:text-white bg-transparent border border-slate-700 hover:border-slate-600 rounded-lg transition-colors"
+                                            className="w-full py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-brand-coral bg-transparent border border-slate-200 dark:border-neutral-700 hover:border-brand-coral rounded-lg transition-colors"
                                         >
                                             Ver Respostas Recebidas
                                         </button>
@@ -574,14 +557,14 @@ const TrafficManagement: React.FC = () => {
                                         {trafficProject?.account_setup_status !== 'completed' ? (
                                             <button
                                                 onClick={() => handleUpdateStatus('account_setup_status', 'completed')}
-                                                className="w-full py-2 text-xs font-medium text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                                className="w-full py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                             >
                                                 Validar Configuração
                                             </button>
                                         ) : (
                                             <button
                                                 onClick={() => handleUpdateStatus('account_setup_status', 'pending')}
-                                                className="flex items-center justify-center gap-1 text-[10px] text-slate-500 hover:text-slate-400 transition-colors mt-1"
+                                                className="flex items-center justify-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-400 transition-colors mt-1"
                                             >
                                                 <ArrowLeft size={10} /> Desvalidar
                                             </button>
@@ -592,16 +575,16 @@ const TrafficManagement: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 3. Strategy Meeting - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group flex flex-col">
+                    {/* 3. Strategy Meeting */}
+                    <div className="c4-panel p-5 xl:p-7 flex flex-col">
                         <div className="flex-1">
                             <div className="flex items-center gap-3 mb-4">
-                                <div className="p-2 bg-slate-800 rounded-lg">
-                                    <Users className="w-6 h-6 text-slate-400" />
+                                <div className="c4-service-icon">
+                                    <Users className="w-5 h-5" />
                                 </div>
-                                <h3 className="text-lg font-bold text-white">Reunião Estratégica</h3>
+                                <h3 className="text-lg">Reunião Estratégica</h3>
                             </div>
-                            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+                            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
                                 Registre os objetivos, KPIs e público-alvo para as campanhas. Defina a rota estratégica.
                             </p>
                         </div>
@@ -609,41 +592,22 @@ const TrafficManagement: React.FC = () => {
                         <div>
                             <button
                                 onClick={() => navigate(`/projects/${id}/traffic/strategy`)}
-                                className="w-full py-3 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-xl font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                className="c4-secondary w-full"
                             >
                                 Acessar Pauta <ArrowLeft className="rotate-180 w-4 h-4" />
                             </button>
                         </div>
                     </div>
 
-                    {/* 4. New Campaign - Dashed Outline Style */}
-                    <div className="flex items-center justify-center h-full">
-                        <button
-                            onClick={() => setShowCampaignModal(true)}
-                            disabled={!isOnboardingComplete}
-                            className={`w-full h-full min-h-[280px] rounded-2xl border border-dashed flex flex-col items-center justify-center gap-4 transition-all group
-                            ${isOnboardingComplete
-                                    ? 'border-slate-700 hover:border-brand-coral/50 bg-slate-900/50 hover:bg-slate-900 cursor-pointer'
-                                    : 'border-slate-800 bg-slate-900/20 opacity-50 cursor-not-allowed'}`}
-                        >
-                            <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${isOnboardingComplete ? 'bg-slate-800 text-slate-400 group-hover:bg-brand-coral group-hover:text-white' : 'bg-slate-800 text-slate-600'}`}>
-                                <Plus size={24} />
-                            </div>
-                            <span className={`text-xs font-bold tracking-widest uppercase ${isOnboardingComplete ? 'text-slate-400 group-hover:text-white' : 'text-slate-600'}`}>
-                                Nova Campanha
-                            </span>
-                        </button>
-                    </div>
-                </div>
+            </div>
 
-                {/* Campaigns List */}
                 <div className="space-y-8">
-                    <div className="flex items-center gap-3 mb-6 border-l-4 border-brand-coral pl-4">
+                    <div className="flex items-center gap-3 mb-6">
                         <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Campanhas Ativas</h2>
                     </div>
 
                     {campaigns.length === 0 ? (
-                        <div className="text-center py-16 bg-slate-900/50 rounded-2xl border border-slate-800 border-dashed">
+                        <div className="text-center py-16 c4-panel">
                             <p className="text-slate-500 mb-4">Nenhuma campanha criada ainda.</p>
                             <button
                                 onClick={() => setShowCampaignModal(true)}
@@ -655,9 +619,9 @@ const TrafficManagement: React.FC = () => {
                     ) : (
                         <div className="space-y-8">
                             {campaigns.map(campaign => (
-                                <div key={campaign.id} className="bg-slate-900 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
-                                    {/* Campaign Header - Dark & Clean */}
-                                    <div className="px-8 py-5 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
+                                <div key={campaign.id} className="c4-panel">
+                                    {/* Campaign Header */}
+                                    <div className="px-4 py-5 sm:px-7 border-b border-slate-200 dark:border-neutral-800 flex flex-wrap gap-3 items-center justify-between bg-slate-50 dark:bg-neutral-950/50">
                                         <div className="flex items-center gap-4">
                                             <span className={`px-3 py-1 rounded text-[10px] font-bold uppercase tracking-widest border bg-transparent ${campaign.platform === 'google_ads' ? 'border-blue-500/30 text-blue-400' :
                                                 campaign.platform === 'meta_ads' ? 'border-indigo-500/30 text-indigo-400' :
@@ -666,10 +630,10 @@ const TrafficManagement: React.FC = () => {
                                                 }`}>
                                                 {formatPlatform(campaign.platform)}
                                             </span>
-                                            <h3 className="text-xl font-bold text-white flex items-center gap-3">
+                                            <h3 className="text-xl font-bold flex items-center gap-3">
                                                 {campaign.name}
                                                 {campaign.status === 'ended' && (
-                                                    <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-400 text-[10px] rounded border border-emerald-500/20 flex items-center gap-1 uppercase tracking-wider">
+                                                    <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] rounded border border-emerald-500/20 flex items-center gap-1 uppercase tracking-wider">
                                                         <CheckCircle size={10} /> Finalizada
                                                     </span>
                                                 )}
@@ -688,10 +652,10 @@ const TrafficManagement: React.FC = () => {
                                     </div>
 
                                     {/* Timeline */}
-                                    <div className="p-8 bg-slate-900">
+                                    <div className="p-4 sm:p-7">
                                         {!timelineSteps[campaign.id] || timelineSteps[campaign.id].length === 0 ? (
-                                            <div className="flex flex-col items-center justify-center p-12 bg-slate-800/30 border border-dashed border-slate-700 rounded-xl">
-                                                <p className="text-slate-400 mb-6 text-center text-sm">Esta campanha não possui etapas definidas.</p>
+                                            <div className="flex flex-col items-center justify-center p-12 bg-slate-50 dark:bg-neutral-800/30 border border-dashed border-slate-200 dark:border-neutral-700 rounded-xl">
+                                                <p className="text-slate-600 dark:text-slate-400 mb-6 text-center text-sm">Esta campanha não possui etapas definidas.</p>
                                                 <button
                                                     onClick={() => handleInitializeTimeline(campaign.id)}
                                                     className="px-6 py-3 bg-brand-coral text-white rounded-xl font-bold text-sm hover:bg-brand-coral/90 shadow-lg shadow-brand-coral/20 transition-all transform hover:-translate-y-0.5"
@@ -739,38 +703,38 @@ const TrafficManagement: React.FC = () => {
                                                                 key={step.id}
                                                                 className={`rounded-xl transition-all duration-300 overflow-hidden border
                                                                 ${isActive
-                                                                        ? 'border-brand-coral/30 bg-slate-800/80 shadow-lg shadow-black/20'
+                                                                        ? 'border-brand-coral/30 bg-slate-50 dark:bg-neutral-800'
                                                                         : isCompleted
                                                                             ? 'border-emerald-500/20 bg-emerald-500/5'
-                                                                            : 'border-slate-800 bg-slate-900/50 opacity-60 hover:opacity-100 hover:bg-slate-800/50'}`}
+                                                                            : 'border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/50 hover:bg-slate-100 dark:hover:bg-slate-800/50'}`}
                                                             >
                                                                 {/* Step Header */}
                                                                 <div
                                                                     onClick={() => setExpandedStep(isExpanded ? null : `${campaign.id}-${step.step_key}`)}
-                                                                    className="px-6 py-5 flex items-center justify-between cursor-pointer select-none group"
+                                                                    className="p-4 sm:px-6 sm:py-5 flex flex-wrap gap-2 items-center justify-between cursor-pointer select-none group"
                                                                 >
-                                                                    <div className="flex items-center gap-5">
+                                                                    <div className="flex items-center gap-3 min-w-0">
                                                                         {/* Icon Box */}
                                                                         <div className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors
                                                                             ${isActive ? 'bg-brand-coral text-white shadow-lg shadow-brand-coral/30' :
-                                                                                isCompleted ? 'bg-emerald-500/20 text-emerald-400' :
-                                                                                    'bg-slate-800 text-slate-500 group-hover:bg-slate-700 group-hover:text-slate-300'}`}>
+                                                                                isCompleted ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                                                                                    'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-300'}`}>
                                                                             {isCompleted ? <CheckCircle size={20} /> : <config.icon size={20} />}
                                                                         </div>
 
                                                                         <div>
-                                                                            <h4 className={`text-sm font-bold uppercase tracking-wider ${isActive ? 'text-white' : isCompleted ? 'text-emerald-400' : 'text-slate-400'}`}>
+                                                                            <h4 className={`text-sm font-bold uppercase tracking-wider ${isActive ? 'text-neutral-900 dark:text-white' : isCompleted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
                                                                                 {config.label}
                                                                             </h4>
 
-                                                                            <div className="flex items-center gap-3 mt-1.5">
+                                                                            <div className="flex items-center flex-wrap gap-3 mt-1.5">
                                                                                 {isActive && (
                                                                                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-brand-coral/10 text-brand-coral border border-brand-coral/20">
                                                                                         Em Andamento
                                                                                     </span>
                                                                                 )}
                                                                                 {isCompleted && (
-                                                                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                                                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                                                                                         Concluído
                                                                                     </span>
                                                                                 )}
@@ -793,8 +757,8 @@ const TrafficManagement: React.FC = () => {
                                                                         {/* Mini Progress Bar in Header (optional, only if expanded is false maybe?) */}
                                                                         {step.step_key === 'planning' && (isActive || isCompleted) && !isExpanded && (
                                                                             <div className="flex flex-col items-end gap-1 mr-4">
-                                                                                <span className="text-[10px] font-bold text-slate-400">{progress}%</span>
-                                                                                <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                                                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">{progress}%</span>
+                                                                                <div className="w-20 h-1.5 bg-slate-200 dark:bg-neutral-700 rounded-full overflow-hidden">
                                                                                     <div
                                                                                         className="h-full bg-brand-coral transition-all duration-500"
                                                                                         style={{ width: `${progress}%` }}
@@ -805,8 +769,8 @@ const TrafficManagement: React.FC = () => {
 
                                                                         {step.step_key === 'creatives' && (isActive || isCompleted) && !isExpanded && (
                                                                             <div className="flex flex-col items-end gap-1 mr-4">
-                                                                                <span className="text-[10px] font-bold text-slate-400">{creativesProgress}%</span>
-                                                                                <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                                                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">{creativesProgress}%</span>
+                                                                                <div className="w-20 h-1.5 bg-slate-200 dark:bg-neutral-700 rounded-full overflow-hidden">
                                                                                     <div
                                                                                         className="h-full bg-brand-coral transition-all duration-500"
                                                                                         style={{ width: `${creativesProgress}%` }}
@@ -817,8 +781,8 @@ const TrafficManagement: React.FC = () => {
 
                                                                         {step.step_key === 'execution' && (isActive || isCompleted) && !isExpanded && (
                                                                             <div className="flex flex-col items-end gap-1 mr-4">
-                                                                                <span className="text-[10px] font-bold text-slate-400">{executionProgress}%</span>
-                                                                                <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                                                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">{executionProgress}%</span>
+                                                                                <div className="w-20 h-1.5 bg-slate-200 dark:bg-neutral-700 rounded-full overflow-hidden">
                                                                                     <div
                                                                                         className="h-full bg-brand-coral transition-all duration-500"
                                                                                         style={{ width: `${executionProgress}%` }}
@@ -829,8 +793,8 @@ const TrafficManagement: React.FC = () => {
 
                                                                         {step.step_key === 'optimization' && (isActive || isCompleted) && !isExpanded && (
                                                                             <div className="flex flex-col items-end gap-1 mr-4">
-                                                                                <span className="text-[10px] font-bold text-slate-400">{optimizationProgress}%</span>
-                                                                                <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                                                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">{optimizationProgress}%</span>
+                                                                                <div className="w-20 h-1.5 bg-slate-200 dark:bg-neutral-700 rounded-full overflow-hidden">
                                                                                     <div
                                                                                         className="h-full bg-brand-coral transition-all duration-500"
                                                                                         style={{ width: `${optimizationProgress}%` }}
@@ -847,10 +811,10 @@ const TrafficManagement: React.FC = () => {
 
                                                                 {/* Step Body */}
                                                                 {isExpanded && (
-                                                                    <div className="px-6 pb-8 pt-2 border-t border-slate-800/50 bg-slate-900/50 animate-in slide-in-from-top-2 p-6">
+                                                                    <div className="pb-8 pt-2 border-t border-slate-200 dark:border-neutral-800/50 bg-slate-50 dark:bg-neutral-950/50 animate-in slide-in-from-top-2 p-4 sm:p-6">
                                                                         {/* Top Row: Dates & Responsible */}
                                                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                                                                            <div className="grid grid-cols-2 gap-4">
+                                                                            <div className="grid sm:grid-cols-2 gap-4">
                                                                                 <div>
                                                                                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-2 tracking-wider">Início</label>
                                                                                     <input
@@ -858,7 +822,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         value={step.start_date ? step.start_date.split('T')[0] : ''}
                                                                                         disabled={!isActive}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { start_date: e.target.value })}
-                                                                                        className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
+                                                                                        className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
                                                                                     />
                                                                                 </div>
                                                                                 {/* Removed End Date Input from prominent view as per 'Previsão' concept, but keeping it in state */}
@@ -869,7 +833,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         value={step.end_date ? step.end_date.split('T')[0] : ''}
                                                                                         disabled={!isActive}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { end_date: e.target.value })}
-                                                                                        className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
+                                                                                        className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -881,7 +845,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         value={step.responsible_id || ''}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { responsible_id: e.target.value })}
                                                                                         disabled={!isActive && !isCompleted}
-                                                                                        className="w-full text-sm py-2.5 pl-10 pr-4 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none appearance-none transition-colors cursor-pointer"
+                                                                                        className="w-full text-sm py-2.5 pl-10 pr-4 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none appearance-none transition-colors cursor-pointer"
                                                                                     >
                                                                                         <option value="">Selecione...</option>
                                                                                         {appUsers.map(u => (
@@ -904,9 +868,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     </div>
 
                                                                                     {/* Progress Bar */}
-                                                                                    <div className="w-full h-2 bg-slate-800 rounded-full mb-6 overflow-hidden">
+                                                                                    <div className="w-full h-2 bg-slate-200 dark:bg-neutral-700 rounded-full mb-6 overflow-hidden">
                                                                                         <div
-                                                                                            className="h-full bg-gradient-to-r from-brand-coral to-red-500 shadow-[0_0_10px_rgba(255,107,107,0.5)] transition-all duration-500 ease-out"
+                                                                                            className="h-full bg-brand-coral transition-all duration-500 ease-out"
                                                                                             style={{ width: `${progress}%` }}
                                                                                         ></div>
                                                                                     </div>
@@ -918,7 +882,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                 <label key={item} className={`flex items-center gap-4 p-3 rounded-xl cursor-pointer transition-all border
                                                                                                     ${isChecked
                                                                                                         ? 'bg-brand-coral/10 border-brand-coral/30'
-                                                                                                        : 'bg-slate-800 border-slate-700 hover:border-slate-600'}`}>
+                                                                                                        : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-500'}`}>
                                                                                                     <div className="relative flex items-center justify-center">
                                                                                                         <input
                                                                                                             type="checkbox"
@@ -929,7 +893,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         />
                                                                                                         {isChecked && <CheckCircle size={12} className="absolute text-white pointer-events-none" />}
                                                                                                     </div>
-                                                                                                    <span className={`text-sm ${isChecked ? 'text-white font-semibold' : 'text-slate-400'}`}>
+                                                                                                    <span className={`text-sm ${isChecked ? 'text-neutral-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>
                                                                                                         {item}
                                                                                                     </span>
                                                                                                 </label>
@@ -947,7 +911,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
                                                                                         disabled={!isActive && !isCompleted}
                                                                                         placeholder="Adicione notas estratégicas..."
-                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
+                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -962,9 +926,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     </div>
 
                                                                                     {/* Progress Bar */}
-                                                                                    <div className="w-full h-2 bg-slate-800 rounded-full mb-6 overflow-hidden">
+                                                                                    <div className="w-full h-2 bg-slate-200 dark:bg-neutral-700 rounded-full mb-6 overflow-hidden">
                                                                                         <div
-                                                                                            className="h-full bg-gradient-to-r from-brand-coral to-red-500 shadow-[0_0_10px_rgba(255,107,107,0.5)] transition-all duration-500 ease-out"
+                                                                                            className="h-full bg-brand-coral transition-all duration-500 ease-out"
                                                                                             style={{ width: `${creativesProgress}%` }}
                                                                                         ></div>
                                                                                     </div>
@@ -976,7 +940,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                 <label key={item} className={`flex items-center gap-4 p-3 rounded-xl cursor-pointer transition-all border
                                                                                                     ${isChecked
                                                                                                         ? 'bg-brand-coral/10 border-brand-coral/30'
-                                                                                                        : 'bg-slate-800 border-slate-700 hover:border-slate-600'}`}>
+                                                                                                        : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-500'}`}>
                                                                                                     <div className="relative flex items-center justify-center">
                                                                                                         <input
                                                                                                             type="checkbox"
@@ -987,7 +951,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         />
                                                                                                         {isChecked && <CheckCircle size={12} className="absolute text-white pointer-events-none" />}
                                                                                                     </div>
-                                                                                                    <span className={`text-sm ${isChecked ? 'text-white font-semibold' : 'text-slate-400'}`}>
+                                                                                                    <span className={`text-sm ${isChecked ? 'text-neutral-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>
                                                                                                         {item}
                                                                                                     </span>
                                                                                                 </label>
@@ -1005,7 +969,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
                                                                                         disabled={!isActive && !isCompleted}
                                                                                         placeholder="Adicione notas estratégicas..."
-                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
+                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -1020,9 +984,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     </div>
 
                                                                                     {/* Progress Bar */}
-                                                                                    <div className="w-full h-2 bg-slate-800 rounded-full mb-6 overflow-hidden">
+                                                                                    <div className="w-full h-2 bg-slate-200 dark:bg-neutral-700 rounded-full mb-6 overflow-hidden">
                                                                                         <div
-                                                                                            className="h-full bg-gradient-to-r from-brand-coral to-red-500 shadow-[0_0_10px_rgba(255,107,107,0.5)] transition-all duration-500 ease-out"
+                                                                                            className="h-full bg-brand-coral transition-all duration-500 ease-out"
                                                                                             style={{ width: `${executionProgress}%` }}
                                                                                         ></div>
                                                                                     </div>
@@ -1034,7 +998,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                 <label key={item} className={`flex items-center gap-4 p-3 rounded-xl cursor-pointer transition-all border
                                                                                                     ${isChecked
                                                                                                         ? 'bg-brand-coral/10 border-brand-coral/30'
-                                                                                                        : 'bg-slate-800 border-slate-700 hover:border-slate-600'}`}>
+                                                                                                        : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-500'}`}>
                                                                                                     <div className="relative flex items-center justify-center">
                                                                                                         <input
                                                                                                             type="checkbox"
@@ -1045,7 +1009,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         />
                                                                                                         {isChecked && <CheckCircle size={12} className="absolute text-white pointer-events-none" />}
                                                                                                     </div>
-                                                                                                    <span className={`text-sm ${isChecked ? 'text-white font-semibold' : 'text-slate-400'}`}>
+                                                                                                    <span className={`text-sm ${isChecked ? 'text-neutral-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>
                                                                                                         {item}
                                                                                                     </span>
                                                                                                 </label>
@@ -1063,7 +1027,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
                                                                                         disabled={!isActive && !isCompleted}
                                                                                         placeholder="Adicione notas estratégicas..."
-                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
+                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -1078,9 +1042,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     </div>
 
                                                                                     {/* Progress Bar */}
-                                                                                    <div className="w-full h-2 bg-slate-800 rounded-full mb-6 overflow-hidden">
+                                                                                    <div className="w-full h-2 bg-slate-200 dark:bg-neutral-700 rounded-full mb-6 overflow-hidden">
                                                                                         <div
-                                                                                            className="h-full bg-gradient-to-r from-brand-coral to-red-500 shadow-[0_0_10px_rgba(255,107,107,0.5)] transition-all duration-500 ease-out"
+                                                                                            className="h-full bg-brand-coral transition-all duration-500 ease-out"
                                                                                             style={{ width: `${optimizationProgress}%` }}
                                                                                         ></div>
                                                                                     </div>
@@ -1092,7 +1056,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                 <label key={item} className={`flex items-center gap-4 p-3 rounded-xl cursor-pointer transition-all border
                                                                                                     ${isChecked
                                                                                                         ? 'bg-brand-coral/10 border-brand-coral/30'
-                                                                                                        : 'bg-slate-800 border-slate-700 hover:border-slate-600'}`}>
+                                                                                                        : 'bg-white dark:bg-neutral-800 border-slate-200 dark:border-neutral-700 hover:border-slate-500'}`}>
                                                                                                     <div className="relative flex items-center justify-center">
                                                                                                         <input
                                                                                                             type="checkbox"
@@ -1103,7 +1067,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         />
                                                                                                         {isChecked && <CheckCircle size={12} className="absolute text-white pointer-events-none" />}
                                                                                                     </div>
-                                                                                                    <span className={`text-sm ${isChecked ? 'text-white font-semibold' : 'text-slate-400'}`}>
+                                                                                                    <span className={`text-sm ${isChecked ? 'text-neutral-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>
                                                                                                         {item}
                                                                                                     </span>
                                                                                                 </label>
@@ -1121,7 +1085,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
                                                                                         disabled={!isActive && !isCompleted}
                                                                                         placeholder="Adicione notas estratégicas..."
-                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
+                                                                                        className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
                                                                                 </div>
                                                                             </div>
@@ -1135,13 +1099,13 @@ const TrafficManagement: React.FC = () => {
                                                                                     onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
                                                                                     disabled={!isActive && !isCompleted}
                                                                                     placeholder="Adicione notas sobre esta etapa..."
-                                                                                    className="w-full text-sm p-4 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
+                                                                                    className="w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                 />
                                                                             </div>
                                                                         )}
 
                                                                         {/* Footer Actions - Corporate Style */}
-                                                                        <div className="flex items-center justify-between mt-8 pt-6 border-t border-slate-800/50">
+                                                                        <div className="flex flex-wrap gap-3 items-center justify-between mt-8 pt-6 border-t border-slate-200 dark:border-neutral-800/50">
                                                                             <div>
                                                                                 <button
                                                                                     onClick={(e) => {
@@ -1149,7 +1113,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         setTaskContext({ campaignName: campaign.name || '', stepLabel: config.label });
                                                                                         setShowTaskModal(true);
                                                                                     }}
-                                                                                    className="flex items-center gap-2 px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors text-xs font-bold uppercase tracking-wider"
+                                                                                    className="flex items-center gap-2 px-4 py-2 text-slate-600 dark:text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors text-xs font-bold uppercase tracking-wider"
                                                                                 >
                                                                                     <Plus size={16} />
                                                                                     Nova Tarefa
@@ -1163,7 +1127,7 @@ const TrafficManagement: React.FC = () => {
                                                                                             e.stopPropagation();
                                                                                             handleUndoStep(step, campaign.id);
                                                                                         }}
-                                                                                        className="px-6 py-2.5 border border-slate-600 text-slate-400 rounded-xl font-bold text-sm hover:bg-slate-800 hover:text-white transition-colors"
+                                                                                        className="px-6 py-2.5 border border-slate-600 text-slate-600 dark:text-slate-400 rounded-xl font-bold text-sm hover:bg-slate-800 hover:text-white transition-colors"
                                                                                     >
                                                                                         Reabrir Etapa
                                                                                     </button>
@@ -1190,7 +1154,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                 handleCompleteStep(step, campaign.id);
                                                                                             }
                                                                                         }}
-                                                                                        className="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-brand-coral to-red-500 text-white rounded-xl font-bold text-sm hover:from-red-500 hover:to-brand-coral transition-all shadow-lg shadow-brand-coral/30 transform hover:-translate-y-0.5"
+                                                                                        className="c4-primary"
                                                                                     >
                                                                                         <Flag size={16} />
                                                                                         Concluir Projeto
@@ -1211,7 +1175,7 @@ const TrafficManagement: React.FC = () => {
                         </div>
                     )}
                 </div>
-            </main>
+
 
             {/* New Campaign Modal */}
             {showCampaignModal && (

@@ -1,3 +1,7 @@
+import PageHeading from '../components/PageHeading';
+import DigitalClock from '../components/DigitalClock';
+import TaskChart from '../components/TaskChart';
+import './dashboard.css';
 import { agenda, type Meeting, timeOf, zone } from '../lib/agenda';
 import { businessDate } from '../lib/commercialConditions';
 import { formatDeadline, isAssignedTo, isOverdue, taskMetrics } from '../lib/taskMetrics';
@@ -9,13 +13,22 @@ import NoticeModal from '../components/NoticeModal';
 import { supabase } from '../lib/supabase';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-    Users, Building, FileText, Calendar, LogOut, Plus, Link as LinkIcon,
-    ExternalLink, Trash2, Moon, Sun, Bell, LayoutDashboard, ListTodo,
-    Briefcase, AlertTriangle, CheckCircle, Clock, Activity, Target,
-    X, ArrowRight, BarChart2, ChevronRight
+    Users, FileText, Calendar, ExternalLink, Plus, Bell, LayoutDashboard, ListTodo,
+    Briefcase, AlertTriangle, Clock, Activity, Target, X, ArrowRight, ChevronRight, type LucideIcon,
 } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 import { getCompanyDisplayName } from '../lib/utils';
+
+function Indicator({ icon: Icon, tone, title, value, detail }: {
+    icon: LucideIcon; tone: string; title: string; value: number | null; detail: string;
+}) {
+    return (
+        <div className="c4-panel c4-indicator">
+            <h2><span data-tone={tone}><Icon size={21} /></span>{title}</h2>
+            <p><strong>{value ?? '—'}</strong> {detail}</p>
+        </div>
+    );
+}
 
 interface Acceptance {
     id: number;
@@ -71,8 +84,10 @@ const Dashboard: React.FC = () => {
     const canViewProjects = canAccess(userRole, '/projects');
 
     const [summary, setSummary] = useState<Indicators | null>(null);
+    const [calendarLoading, setCalendarLoading] = useState(true);
     const [calendarError, setCalendarError] = useState(false);
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
+    const [noticesError, setNoticesError] = useState(false);
     const [notices, setNotices] = useState<Notice[]>([]);
     const [tasks, setTasks] = useState<Task[]>([]);
     const [upcomingBookings, setUpcomingBookings] = useState<Meeting[]>([]);
@@ -264,11 +279,13 @@ const Dashboard: React.FC = () => {
 
 
     const fetchNotices = async () => {
-        const { data } = await supabase.from('notices').select('*').order('created_at', { ascending: false }).limit(10);
+        const { data, error } = await supabase.from('notices').select('*').order('created_at', { ascending: false }).limit(10);
+        setNoticesError(!!error);
         if (data) setNotices(data);
     };
 
     const fetchUpcomingBookings = async () => {
+        setCalendarLoading(true);
         setCalendarError(false);
         try {
             const { bookings: rows } = await agenda('list');
@@ -280,6 +297,8 @@ const Dashboard: React.FC = () => {
             }).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)));
         } catch {
             setCalendarError(true);
+        } finally {
+            setCalendarLoading(false);
         }
     };
 
@@ -346,7 +365,15 @@ const Dashboard: React.FC = () => {
     };
 
     return (
-        <div className="space-y-6">
+        <div>
+            <PageHeading section="Dashboard" title="Visão geral">
+                <DigitalClock />
+                {userRole === 'gestor' && (
+                    <button className="c4-primary" onClick={() => setShowNoticeModal(true)} title="Novo Aviso">
+                        <Plus size={17} />Novo aviso
+                    </button>
+                )}
+            </PageHeading>
 
             {taskUnavailable && (
                 <div role="status" className="flex justify-between p-3 text-sm">
@@ -360,275 +387,75 @@ const Dashboard: React.FC = () => {
                     <button className="underline" onClick={loadWork}>Tentar novamente</button>
                 </div>
             )}
-            {/* Top Row: Avisos (NEW POSITION) & Stats */}
-            <div className="space-y-6">
-                {/* Notices (Highlights) - NOW AT TOP AND COLLAPSIBLE */}
-                <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden transition-all duration-300">
-                    <div className="p-4 px-6 flex justify-between items-center bg-neutral-50/50 dark:bg-neutral-800/30 border-b border-neutral-100 dark:border-neutral-800">
-                        <div
-                            className="flex items-center gap-3 cursor-pointer group"
-                            onClick={toggleNotices}
-                        >
-                            <Bell className={`w-5 h-5 transition-colors ${noticesCollapsed ? 'text-neutral-400' : 'text-brand-coral'}`} />
-                            <h3 className="text-base font-black text-neutral-800 dark:text-white uppercase tracking-tighter flex items-center gap-2">
-                                Avisos da Equipe
-                                <span className="bg-brand-coral/10 text-brand-coral text-[10px] px-2 py-0.5 rounded-full border border-brand-coral/20">
-                                    {notices.length}
-                                </span>
-                            </h3>
-                            <ChevronRight className={`w-4 h-4 text-neutral-400 transition-transform duration-300 ${noticesCollapsed ? '' : 'rotate-90'}`} />
-                        </div>
-                        <div className="flex items-center gap-3">
-                            {userRole === 'gestor' && (
-                                <button
-                                    onClick={() => setShowNoticeModal(true)}
-                                    className="p-1.5 bg-brand-coral text-white rounded-lg hover:bg-brand-coral/90 transition-colors shadow-sm"
-                                    title="Novo Aviso"
-                                >
-                                    <Plus size={16} />
-                                </button>
-                            )}
-                        </div>
-                    </div>
-
-                    {!noticesCollapsed && (
-                        <div className="p-4 px-6 space-y-3 max-h-[400px] overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-300">
-                            {notices.length === 0 ? (
-                                <div className="text-center py-6 opacity-50">
-                                    <p className="text-neutral-400 text-xs font-bold uppercase tracking-widest">Nenhum aviso importante</p>
-                                </div>
-                            ) : (
-                                notices.map(notice => (
-                                    <NoticeCard
-                                        key={notice.id}
-                                        id={notice.id}
-                                        message={notice.message}
-                                        authorName={notice.author_name}
-                                        authorAvatar={userAvatars[notice.author_email]}
-                                        timestamp={notice.created_at}
-                                        priority={notice.priority}
-                                        canDelete={userRole === 'gestor'}
-                                        onDelete={handleDeleteNotice}
-                                    />
-                                ))
-                            )}
-                        </div>
+            <div className="c4-overview">
+                <div className="c4-indicators">
+                    <Indicator icon={Briefcase} tone="blue" title="Projetos ativos"
+                        value={workReady ? summary?.active ?? acceptances.length : null} detail="em andamento" />
+                    <Indicator icon={Target} tone="green" title="Entregas"
+                        value={workReady ? summary?.deliveries ?? metrics.deliveries : null} detail="nos próximos 7 dias" />
+                    {canViewProjects && (
+                        <Indicator icon={ListTodo} tone="orange" title="Tarefas críticas"
+                            value={workReady ? criticalTasks.length : null} detail="de alta prioridade" />
                     )}
+                    <Indicator icon={Calendar} tone="purple" title="Reuniões"
+                        value={calendarError || calendarLoading ? null : upcomingBookings.length} detail="nos próximos 7 dias" />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                    {/* Active Projects */}
-                    <div className="bg-white dark:bg-neutral-900 p-4 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm relative overflow-hidden group hover:border-brand-coral/50 transition-all flex items-center justify-between">
-                        <div className="absolute right-0 top-0 w-32 h-32 bg-neutral-500/5 rounded-full blur-2xl -mr-16 -mt-16 transition-all group-hover:bg-neutral-500/10"></div>
-                        <div className="relative flex items-center gap-4">
-                            <div className="p-3 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 rounded-c4">
-                                <Briefcase size={24} />
+                <section className="c4-panel c4-notices">
+                    <button className="c4-notice-trigger" onClick={toggleNotices} aria-expanded={!noticesCollapsed}>
+                        <Bell size={17} />Avisos da equipe
+                        <span>{noticesError ? '—' : notices.length}</span>
+                        <ChevronRight size={17} className={noticesCollapsed ? '' : 'rotate-90'} />
+                    </button>
+                    {!noticesCollapsed && (
+                        noticesError ? <p>Avisos indisponíveis. <button className="underline" onClick={fetchNotices}>Tentar novamente</button></p> :
+                        notices.length === 0 ? <p>Nenhum aviso importante</p> : (
+                            <div className="c4-notice-list">
+                                {notices.map(notice => (
+                                    <NoticeCard key={notice.id} id={notice.id} message={notice.message}
+                                        authorName={notice.author_name} authorAvatar={userAvatars[notice.author_email]}
+                                        timestamp={notice.created_at} priority={notice.priority}
+                                        canDelete={userRole === 'gestor'} onDelete={handleDeleteNotice} />
+                                ))}
                             </div>
-                            <div>
-                                <span className="text-sm font-bold text-neutral-500 dark:text-neutral-400 block">Projetos Ativos</span>
-                                <div className="text-2xl font-black text-neutral-800 dark:text-white leading-none mt-1">
-                                    {loading || loadError ? '—' : summary?.active ?? acceptances.length} <span className="text-xs font-normal text-neutral-400 align-middle ml-1">em andamento</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                        )
+                    )}
+                </section>
 
-                    {/* Deliveries This Week */}
-                    <div className="bg-white dark:bg-neutral-900 p-4 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm relative overflow-hidden group hover:border-brand-coral/50 transition-all flex items-center justify-between">
-                        <div className="absolute right-0 top-0 w-32 h-32 bg-neutral-500/5 rounded-full blur-2xl -mr-16 -mt-16 transition-all group-hover:bg-neutral-500/10"></div>
-                        <div className="relative flex items-center gap-4">
-                            <div className="p-3 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 rounded-c4">
-                                <Target size={24} />
-                            </div>
-                            <div>
-                                <span className="text-sm font-bold text-neutral-500 dark:text-neutral-400 block">Entregas (7 dias)</span>
-                                <div className="text-2xl font-black text-neutral-800 dark:text-white leading-none mt-1">
-                                    {loading || loadError ? '—' : summary?.deliveries ?? metrics.deliveries} <span className="text-xs font-bold text-amber-600 align-middle ml-1">hoje e nos próximos 6 dias</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Main Content Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12">
-
-                    {/* Left Column: Global Status, Projects, Notices */}
-                    <div className="lg:col-span-2 space-y-8">
-
-                        {/* Global Status Bar Chart (Vertical & Monthly) */}
-                        <div className="bg-white dark:bg-neutral-900 p-8 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                    <BarChart2 className="w-5 h-5 text-brand-coral" />
-                                    Tarefas por mês de vencimento
-                                </h3>
-                                {/* Legend */}
-                                <div className="flex gap-3 text-[10px] font-bold uppercase tracking-wider">
-                                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-neutral-400"></div><span className="text-neutral-500">Backlog</span></div>
-                                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-brand-coral"></div><span className="text-neutral-500">Exec.</span></div>
-                                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-amber-500"></div><span className="text-neutral-500">Aprov.</span></div>
-                                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-emerald-500"></div><span className="text-neutral-500">Final.</span></div>
-                                </div>
-                            </div>
-
-                            <div className="h-64 flex items-end gap-2 sm:gap-4 md:gap-6">
-                                {!workReady ? (
-                                    <div className="self-center text-sm text-neutral-500">
-                                        {loading ? 'Carregando tarefas...' : 'Gráfico indisponível.'}
-                                    </div>
-                                ) : (() => {
-                                    const months = [];
-                                    const [year, month] = today.split('-').map(Number);
-                                    for (let i = -1; i < 5; i++) {
-                                        const d = new Date(Date.UTC(year, month - 1 + i, 1));
-                                        months.push(d);
-                                    }
-
-                                    const data = months.map(month => {
-                                        const monthKey = month.toISOString().slice(0, 7);
-                                        if (summary) {
-                                            const counts = summary.months[monthKey] ?? { backlog: 0, in_progress: 0, approval: 0, done: 0 };
-                                            return {
-                                                monthLabel: month.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }),
-                                                ...counts,
-                                                total: counts.backlog + counts.in_progress + counts.approval + counts.done,
-                                            };
-                                        }
-                                        const monthTasks = metrics.chart.filter(t => t.due_date && t.due_date.startsWith(monthKey));
-
-                                        return {
-                                            monthLabel: month.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }),
-                                            backlog: monthTasks.filter(t => t.status === 'backlog').length,
-                                            in_progress: monthTasks.filter(t => t.status === 'in_progress').length,
-                                            approval: monthTasks.filter(t => t.status === 'approval').length,
-                                            done: monthTasks.filter(t => t.status === 'done').length,
-                                            total: monthTasks.length
-                                        };
-                                    });
-
-                                    const maxVal = Math.max(...data.flatMap(d => [d.backlog, d.in_progress, d.approval, d.done]), 1);
-
-                                    const barConfig = [
-                                        { key: 'backlog', color: 'bg-neutral-400', hoverColor: 'hover:bg-neutral-500', label: 'B' },
-                                        { key: 'in_progress', color: 'bg-brand-coral', hoverColor: 'hover:bg-brand-coral/80', label: 'E' },
-                                        { key: 'approval', color: 'bg-amber-500', hoverColor: 'hover:bg-amber-600', label: 'A' },
-                                        { key: 'done', color: 'bg-emerald-500', hoverColor: 'hover:bg-emerald-600', label: 'F' },
-                                    ];
-
-                                    return data.map((d, index) => (
-                                        <div key={index} className="flex-1 flex flex-col items-center group relative">
-                                            {/* Tooltip */}
-                                            <div className="absolute -top-12 opacity-0 group-hover:opacity-100 transition-opacity bg-neutral-800 text-white text-xs p-2 rounded-lg shadow-lg pointer-events-none whitespace-nowrap z-10">
-                                                <div className="font-bold mb-1">{d.monthLabel} - {d.total} Tarefas</div>
-                                                <div className="flex gap-2">
-                                                    <span className="text-neutral-400">B: {d.backlog}</span>
-                                                    <span className="text-brand-coral">E: {d.in_progress}</span>
-                                                    <span className="text-amber-300">A: {d.approval}</span>
-                                                    <span className="text-emerald-300">F: {d.done}</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Grouped Bars */}
-                                            <div className="w-full flex items-end justify-center gap-[2px] sm:gap-1" style={{ height: '200px' }}>
-                                                {barConfig.map((bar) => {
-                                                    const value = (d as any)[bar.key] as number;
-                                                    const heightPct = maxVal > 0 ? (value / maxVal) * 100 : 0;
-                                                    return (
-                                                        <div
-                                                            key={bar.key}
-                                                            className={`flex-1 max-w-[12px] ${bar.color} ${bar.hoverColor} rounded-t-md transition-all duration-500 relative`}
-                                                            style={{ height: `${Math.max(heightPct, value > 0 ? 4 : 0)}%` }}
-                                                            title={`${bar.label}: ${value}`}
-                                                        >
-                                                            {value > 0 && (
-                                                                <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-[8px] font-bold text-neutral-400 dark:text-neutral-500 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                                    {value}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-
-                                            {/* Label */}
-                                            <div className="mt-3 text-xs font-bold text-neutral-500 dark:text-neutral-400 capitalize">
-                                                {d.monthLabel}
-                                            </div>
-                                            <div className="text-[10px] font-bold text-neutral-300 dark:text-neutral-600">
-                                                {d.total}
-                                            </div>
-                                        </div>
-                                    ));
-                                })()}
-                            </div>
-                        </div>
-
-                        {/* Service Progress Tracking */}
+                <div className="c4-overview-grid">
+                    <div className="c4-stack">
+                        <TaskChart today={today} summary={summary?.months} tasks={metrics.chart} loading={loading} error={loadError} />
                         {canViewProjects && (
-                            <div className="bg-white dark:bg-neutral-900 p-8 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                                <div className="flex justify-between items-center mb-6">
-                                    <h3 className="text-xl font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                        <LayoutDashboard className="w-5 h-5 text-brand-coral" />
-                                        Acompanhamento de Tarefas
-                                    </h3>
-                                    <button onClick={() => navigate('/projects')} className="text-xs text-brand-coral font-bold hover:underline">Ver Todos os Projetos</button>
+                            <section className="c4-panel c4-project-list">
+                                <div className="c4-block-head c4-table-title">
+                                    <h2><Briefcase size={19} />Tarefas por projeto</h2>
+                                    <button onClick={() => navigate('/projects')}>Ver todos os projetos <ArrowRight size={15} /></button>
                                 </div>
-
-                                {loading || loadError ? (
-                                    <p className="text-sm text-neutral-500">{loading ? 'Carregando projetos...' : 'Indicadores indisponíveis.'}</p>
-                                ) : metrics.byProject.size === 0 ? (
-                                    <p className="text-slate-400 text-center py-8">Nenhum projeto com tarefas ativas.</p>
+                                {!workReady || !metrics.byProject.size ? (
+                                    <p className="c4-empty">{loading ? 'Carregando projetos...' : loadError ?
+                                        'Indicadores indisponíveis.' : 'Nenhum projeto com tarefas ativas.'}</p>
                                 ) : (
                                     <div className="overflow-x-auto">
-                                        <table className="w-full text-left border-collapse">
+                                        <table className="c4-projects">
                                             <thead>
-                                                <tr className="text-xs font-bold text-neutral-500 uppercase border-b border-neutral-100 dark:border-neutral-800">
-                                                    <th className="py-3 pl-2">Cliente</th>
-                                                    <th className="py-3">Tarefas Ativas</th>
-                                                    <th className="py-3">Alerta de Prazo</th>
-                                                    <th className="py-3 text-right pr-2">Ação</th>
-                                                </tr>
+                                                <tr><th>Cliente</th><th>Tarefas ativas</th><th>Prazo</th><th>Ação</th></tr>
                                             </thead>
-                                            <tbody className="text-sm">
+                                            <tbody>
                                                 {acceptances.map(project => {
                                                     const stats = metrics.byProject.get(project.id);
                                                     if (!stats) return null;
-                                                    const activeCount = stats.active;
-                                                    const alertStatus = stats.late ? 'red' : stats.near || stats.undated ? 'yellow' : 'green';
                                                     const alertText = stats.late ? `${stats.late} Atrasada${stats.late > 1 ? 's' : ''}`
-                                                        : stats.near ? 'Prazo Próximo' : stats.undated ? 'Prazo pendente' : 'Em dia';
-
+                                                        : stats.near ? 'Prazo próximo' : stats.undated ? 'Prazo pendente' : 'Em dia';
                                                     return (
-                                                        <tr key={project.id} className="border-b border-neutral-50 dark:border-neutral-800/50 hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition-colors">
-                                                            <td className="py-4 pl-2 font-bold text-neutral-800 dark:text-white">
-                                                                {project.company_display_name || getCompanyDisplayName(project.company_name, project.company_alias)}
-                                                            </td>
-                                                            <td className="py-4">
-                                                                <span className="px-3 py-1 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 text-xs font-bold rounded-full border border-neutral-200 dark:border-neutral-700">
-                                                                    {activeCount} tarefas
-                                                                </span>
-                                                            </td>
-                                                            <td className="py-4">
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className={`w-2.5 h-2.5 rounded-full ${alertStatus === 'green' ? 'bg-emerald-500' :
-                                                                        alertStatus === 'yellow' ? 'bg-amber-500' : 'bg-red-500'
-                                                                        }`}></div>
-                                                                    <span className={`text-xs font-bold ${alertStatus === 'green' ? 'text-emerald-600 dark:text-emerald-400' :
-                                                                        alertStatus === 'yellow' ? 'text-amber-600 dark:text-amber-400' : 'text-red-500'
-                                                                        }`}>
-                                                                        {alertText}
-                                                                    </span>
-                                                                </div>
-                                                            </td>
-                                                            <td className="py-4 text-right pr-2">
-                                                                <button
-                                                                    onClick={() => navigate(`/projects?kanban=${project.id}`)}
-                                                                    className="p-2 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-c4 text-neutral-500 transition-colors group"
-                                                                    title="Ver Kanban"
-                                                                >
-                                                                    <LayoutDashboard size={16} className="text-brand-coral group-hover:scale-110 transition-transform" />
+                                                        <tr key={project.id}>
+                                                            <td>{project.company_display_name}</td>
+                                                            <td>{stats.active}</td>
+                                                            <td><span className="c4-status" data-tone={stats.late ? 'red' : stats.near || stats.undated ? 'orange' : 'green'}>
+                                                                {alertText}
+                                                            </span></td>
+                                                            <td>
+                                                                <button onClick={() => navigate(`/projects?kanban=${project.id}`)} title="Ver Kanban">
+                                                                    <LayoutDashboard size={16} />
                                                                 </button>
                                                             </td>
                                                         </tr>
@@ -638,163 +465,79 @@ const Dashboard: React.FC = () => {
                                         </table>
                                     </div>
                                 )}
-                            </div>
+                            </section>
                         )}
-
-
-
                     </div>
 
-                    {/* Right Column: Agenda & Priorities */}
-                    <div className="space-y-8">
-                        {/* Recent Critical Tasks (Moved Here) */}
+                    <div className="c4-stack">
                         {canViewProjects && (
-                            <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                                <div className="flex justify-between items-center mb-6">
-                                    <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                        <ListTodo className="w-5 h-5 text-red-500" />
-                                        Prioridades
-                                    </h3>
-                                    <button disabled={!workReady} onClick={() => setShowCriticalListModal(true)} className="text-xs text-brand-coral font-bold hover:underline">Ver Todas</button>
+                            <section className="c4-panel c4-block">
+                                <div className="c4-block-head">
+                                    <h2><ListTodo size={19} />Prioridades</h2>
+                                    <button disabled={!workReady} onClick={() => setShowCriticalListModal(true)}>Ver todas <ArrowRight size={15} /></button>
                                 </div>
-
-                                {!workReady ? (
-                                    <p className="text-sm text-neutral-500">{loading ? 'Carregando tarefas...' : 'Prioridades indisponíveis.'}</p>
-                                ) : criticalTasks.length === 0 ? (
-                                    <p className="text-neutral-400 text-center py-6 text-sm">Nenhuma tarefa crítica pendente.</p>
-                                ) : (
-                                    <div className="space-y-3">
-                                        {criticalTasks.slice(0, 5).map(task => (
-                                            <div
-                                                key={task.id}
-                                                className="flex flex-col gap-2 p-3 bg-red-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 rounded-c4 cursor-pointer hover:border-red-200 dark:hover:border-red-900/50 transition-colors group"
-                                                onClick={() => handleOpenTask(task)}
-                                            >
-                                                <div className="flex items-start justify-between">
-                                                    <h4 className="font-bold text-neutral-800 dark:text-neutral-200 text-xs line-clamp-2 leading-tight">{task.title}</h4>
-                                                    <ExternalLink className="w-3 h-3 text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                                </div>
-                                                <div className="flex items-center gap-2 text-[10px] text-neutral-500">
-                                                    <span className="font-semibold text-neutral-600 dark:text-neutral-400 truncate max-w-[80px]">{task.project_name}</span>
-                                                    <span>•</span>
-                                                    <Clock size={10} className={isOverdue(task, today) ? 'text-red-500' : ''} />
-                                                    <span className={isOverdue(task, today) ? 'text-red-500 font-bold' : ''}>
-                                                        {formatDeadline(task.due_date)}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                                {!workReady || !criticalTasks.length ? (
+                                    <p className="c4-empty">{loading ? 'Carregando tarefas...' : loadError ?
+                                        'Prioridades indisponíveis.' : 'Nenhuma tarefa crítica pendente.'}</p>
+                                ) : criticalTasks.slice(0, 5).map(task => (
+                                    <button key={task.id} className="c4-item" onClick={() => handleOpenTask(task)}>
+                                        <span><strong>{task.title}</strong><small>{task.project_name}</small></span>
+                                        <time title={isOverdue(task, today) ? 'Prazo vencido' : undefined} className={isOverdue(task, today) ? 'c4-late' : ''}>
+                                            <Clock size={13} />{formatDeadline(task.due_date)}
+                                        </time>
+                                    </button>
+                                ))}
+                            </section>
                         )}
 
-                        {/* Upcoming Meetings (Next 7 Days) */}
-                        <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                    <Calendar className="w-5 h-5 text-brand-coral" />
-                                    Agenda (7 dias)
-                                </h3>
-                                <button onClick={() => navigate('/meetings')} className="text-xs text-brand-coral font-bold hover:underline">Ver Agenda Completa</button>
+                        <section className="c4-panel c4-block">
+                            <div className="c4-block-head">
+                                <h2><Calendar size={19} />Agenda</h2>
+                                <button onClick={() => navigate('/meetings')}>Ver agenda completa <ArrowRight size={15} /></button>
                             </div>
-
                             {calendarError ? (
-                                <p className="text-sm">Agenda indisponível. <button className="underline" onClick={fetchUpcomingBookings}>Tentar novamente</button></p>
-                            ) : upcomingBookings.length === 0 ? (
-                                <div className="text-center py-6 text-neutral-400">
-                                    <p className="text-sm">Nenhuma reunião prevista para esta semana.</p>
-                                </div>
-                            ) : (
-                                <div className="space-y-3">
-                                    {upcomingBookings.slice(0, 5).map(booking => (
-                                        <div key={booking.id} className="flex items-center gap-3 p-3 bg-neutral-50 dark:bg-neutral-800/30 rounded-c4 border border-neutral-100 dark:border-neutral-800">
-                                            <div className="flex flex-col items-center justify-center w-10 h-10 bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-700 shadow-sm shrink-0">
-                                                <span className="text-[10px] font-bold text-neutral-500 uppercase">
-                                                    {new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone:zone, weekday: 'short' }).slice(0, 3)}
-                                                </span>
-                                                <span className="text-sm font-bold text-brand-coral leading-none">
-                                                    {new Date(booking.start_at).toLocaleDateString('pt-BR', {timeZone:zone, day:'2-digit'})}
-                                                </span>
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <h4 className="font-bold text-neutral-800 dark:text-white text-xs truncate" title={booking.subject}>{booking.subject}</h4>
-                                                <div className="flex items-center gap-2 text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5">
-                                                    <Clock size={10} />
-                                                    {timeOf(booking.start_at)} - {timeOf(booking.end_at)}
-                                                </div>
-                                            </div>
-                                            {booking.meet_url && (
-                                                <a
-                                                    href="/meetings"
-                                                    className="p-1.5 bg-brand-coral/10 hover:bg-brand-coral text-brand-coral hover:text-white rounded-lg transition-colors"
-                                                    title="Ver na Agenda"
-                                                >
-                                                    <ArrowRight size={14} />
-                                                </a>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
+                                <p className="c4-empty">Agenda indisponível. <button className="underline" onClick={fetchUpcomingBookings}>Tentar novamente</button></p>
+                            ) : calendarLoading || !upcomingBookings.length ? (
+                                <p className="c4-empty">{calendarLoading ? 'Carregando agenda...' : 'Nenhuma reunião prevista para esta semana.'}</p>
+                            ) : upcomingBookings.slice(0, 5).map(booking => (
+                                <button key={booking.id} className="c4-item" title="Ver na Agenda" onClick={() => navigate('/meetings')}>
+                                    <span className="c4-day">
+                                        {new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone: zone, weekday: 'short' }).slice(0, 3)}
+                                        <b>{new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone: zone, day: '2-digit' })}</b>
+                                    </span>
+                                    <span>
+                                        <strong>{booking.subject}</strong>
+                                        <small>{timeOf(booking.start_at)} – {timeOf(booking.end_at)}</small>
+                                    </span>
+                                    <ChevronRight size={16} />
+                                </button>
+                            ))}
+                        </section>
 
-                        {/* Recent Access & Report */}
                         {userRole === 'gestor' && (
-                            <div className="bg-white dark:bg-neutral-900 p-6 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm">
-                                <div className="flex justify-between items-center mb-6">
-                                    <h3 className="text-lg font-bold text-neutral-800 dark:text-white flex items-center gap-2">
-                                        <Activity className="w-5 h-5 text-brand-coral" />
-                                        Acessos Recentes
-                                    </h3>
-                                    <button
-                                        onClick={() => setShowAccessReportModal(true)}
-                                        className="text-xs flex items-center gap-1 text-neutral-500 hover:text-brand-coral transition-colors font-bold"
-                                    >
-                                        <FileText size={12} /> Relatório
-                                    </button>
+                            <section className="c4-panel c4-block c4-access-list">
+                                <div className="c4-block-head">
+                                    <h2><Activity size={19} />Acessos recentes</h2>
+                                    <button onClick={() => setShowAccessReportModal(true)}><FileText size={15} /> Relatório</button>
                                 </div>
-
-                                <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
-                                    {enrichedAccessLogs.length === 0 ? (
-                                        <p className="text-slate-400 text-center py-4 text-sm">Nenhum acesso registrado.</p>
-                                    ) : (
-                                        enrichedAccessLogs.map(log => {
-                                            const timeAgo = (() => {
-                                                const diff = new Date().getTime() - new Date(log.accessed_at).getTime();
-                                                const mins = Math.floor(diff / 60000);
-                                                if (mins < 60) return `${mins}m atrás`;
-                                                const hours = Math.floor(mins / 60);
-                                                if (hours < 24) return `${hours}h atrás`;
-                                                return new Date(log.accessed_at).toLocaleDateString() + ' ' + new Date(log.accessed_at).toLocaleTimeString().slice(0, 5);
-                                            })();
-
-                                            return (
-                                                <div key={log.id} className="flex items-center gap-3">
-                                                    <div className="relative">
-                                                        {log.user?.avatar_url ? (
-                                                            <img src={log.user.avatar_url} alt={log.user.full_name} className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-neutral-800" />
-                                                        ) : (
-                                                            <div className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center border border-slate-200 dark:border-neutral-800">
-                                                                <Users size={14} className="text-slate-400" />
-                                                            </div>
-                                                        )}
-                                                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white dark:border-neutral-950 rounded-full"></span>
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="flex justify-between items-baseline">
-                                                            <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate pr-2">
-                                                                {log.user?.full_name || log.user_email || 'Usuário'}
-                                                            </h4>
-                                                            <span className="text-[10px] text-slate-400 whitespace-nowrap">{timeAgo}</span>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })
-                                    )}
-                                </div>
-                            </div>
+                                {enrichedAccessLogs.length === 0 && <p className="c4-empty">Nenhum acesso registrado.</p>}
+                                {enrichedAccessLogs.map(log => {
+                                    const date = new Date(log.accessed_at);
+                                    const mins = Math.floor((Date.now() - date.getTime()) / 60000);
+                                    return (
+                                        <div key={log.id} className="c4-item">
+                                            {log.user?.avatar_url ? (
+                                                <img src={log.user.avatar_url} alt="" className="w-8 h-8 rounded-full object-cover" />
+                                            ) : <Users size={17} />}
+                                            <strong>{log.user?.full_name || log.user_email || 'Usuário'}</strong>
+                                            <time dateTime={log.accessed_at}>
+                                                {mins < 60 ? `${mins} min atrás` : mins < 1440 ? `${Math.floor(mins / 60)} h atrás`
+                                                    : date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: zone })}
+                                            </time>
+                                        </div>
+                                    );
+                                })}
+                            </section>
                         )}
                     </div>
                 </div>

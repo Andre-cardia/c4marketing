@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -211,20 +212,15 @@ export default function BrainManager() {
 
     return (
         <div className="text-slate-900 dark:text-neutral-100 flex flex-col h-full">
-            <div className="mb-5">
-                <h1 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tighter">Chat com o Cérebro</h1>
-                <p className="text-xs text-slate-500 dark:text-neutral-500 font-bold uppercase tracking-widest mt-1">
-                    Interface estratégica de consulta ao conhecimento corporativo.
-                </p>
-            </div>
+            <PageHeading section="Inteligência artificial" title="Segundo Cérebro" />
 
-            <div className="h-[calc(100vh-250px)] min-h-[600px] border border-slate-200 dark:border-neutral-800 rounded-c4 bg-white dark:bg-black/60 overflow-hidden flex shadow-lg dark:shadow-2xl">
+            <div className="c4-panel c4-conversation flex">
                 {/* Sidebar Conversas */}
                 <aside className="hidden md:flex w-72 border-r border-slate-200 dark:border-neutral-800 flex-col bg-slate-50/50 dark:bg-neutral-950/70">
                     <div className="p-4 border-b border-slate-200 dark:border-neutral-800 shadow-sm dark:shadow-none bg-white dark:bg-transparent">
                         <button
                             onClick={handleNewChat}
-                            className="w-full flex items-center justify-center gap-2 bg-brand-coral hover:bg-brand-coral/90 text-white px-4 py-2.5 rounded-c4 transition-all shadow-lg shadow-brand-coral/20 font-black text-xs uppercase tracking-widest"
+                            className="c4-primary w-full"
                         >
                             <Plus size={16} /> Nova Conversa
                         </button>
@@ -293,7 +289,7 @@ export default function BrainManager() {
                 </aside>
 
                 {/* Chat Area */}
-                <main className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-neutral-900/30">
+                <section aria-label="Conversa" className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-neutral-900/30">
                     <header className="h-16 border-b border-slate-200 dark:border-neutral-800 px-6 flex items-center justify-between bg-white/80 dark:bg-black/20 backdrop-blur-sm shadow-sm dark:shadow-none">
                         <div className="flex items-center gap-3 min-w-0">
                             <div className="p-2 bg-brand-coral/10 rounded-lg text-brand-coral border border-brand-coral/20">
@@ -400,7 +396,7 @@ export default function BrainManager() {
                             </button>
                         </form>
                     </footer>
-                </main>
+                </section>
             </div>
         </div>
     );

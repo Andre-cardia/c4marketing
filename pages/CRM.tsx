@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import BookingModal from '../components/projects/BookingModal';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -555,36 +556,16 @@ const CRM: React.FC = () => {
 
     return (
         <div className="space-y-4">
-            <section className="flex flex-col gap-2.5 lg:flex-row lg:items-end lg:justify-between">
-                <div>
-                    <p className="text-[11px] uppercase tracking-[0.28em] text-neutral-400 font-bold">CRM</p>
-                    <h1 className="text-[1.55rem] leading-none font-montserrat font-extrabold text-neutral-900 dark:text-white tracking-tight">
-                        Pipeline comercial
-                    </h1>
-                    <p className="text-[12px] text-neutral-500 dark:text-neutral-400 max-w-2xl mt-1.5">
-                        Quadro independente do kanban operacional para gestão de leads, histórico de contato e follow-ups.
-                    </p>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                    <button
-                        onClick={fetchInitialData}
-                        className="px-3 py-1.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-[11px] font-bold text-neutral-600 dark:text-neutral-200 hover:border-brand-coral transition-colors flex items-center gap-1.5"
-                    >
-                        <RefreshCw size={14} />
-                        Atualizar
+            <PageHeading section="CRM" title="Pipeline comercial">
+                <button onClick={fetchInitialData} className="c4-secondary">
+                    <RefreshCw size={16} />Atualizar
+                </button>
+                {!isReadOnly && (
+                    <button onClick={openNewLeadModal} className="c4-primary">
+                        <Plus size={17} />Novo lead
                     </button>
-                    {!isReadOnly && (
-                        <button
-                            onClick={openNewLeadModal}
-                            className="px-3.5 py-1.5 rounded-c4 bg-brand-coral text-white text-[11px] font-bold shadow-lg shadow-brand-coral/20 hover:bg-brand-coral/90 transition-colors flex items-center gap-1.5"
-                        >
-                            <Plus size={14} />
-                            Novo Lead
-                        </button>
-                    )}
-                </div>
-            </section>
+                )}
+            </PageHeading>
 
             {pageError && (
                 <div className="rounded-c4 border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-[13px]">
@@ -592,26 +573,26 @@ const CRM: React.FC = () => {
                 </div>
             )}
 
-            <section className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-                <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 shadow-sm">
-                    <p className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 font-bold">Total</p>
-                    <p className="text-[22px] leading-none font-extrabold text-neutral-900 dark:text-white mt-2">{summary.total}</p>
-                    <p className="text-[11px] text-neutral-500 mt-1">Leads após aplicação dos filtros.</p>
+            <section className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+                <div className="c4-panel p-4 xl:p-5">
+                    <p className="text-sm font-semibold">Total</p>
+                    <p className="text-3xl leading-none font-extrabold text-neutral-900 dark:text-white mt-2">{summary.total}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Leads após aplicação dos filtros.</p>
                 </div>
-                <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 shadow-sm">
-                    <p className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 font-bold">Em aberto</p>
-                    <p className="text-[22px] leading-none font-extrabold text-neutral-900 dark:text-white mt-2">{summary.open}</p>
-                    <p className="text-[11px] text-neutral-500 mt-1">Oportunidades ainda em negociação.</p>
+                <div className="c4-panel p-4 xl:p-5">
+                    <p className="text-sm font-semibold">Em aberto</p>
+                    <p className="text-3xl leading-none font-extrabold text-neutral-900 dark:text-white mt-2">{summary.open}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Oportunidades ainda em negociação.</p>
                 </div>
-                <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 shadow-sm">
-                    <p className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 font-bold">Ganhas</p>
-                    <p className="text-[22px] leading-none font-extrabold text-emerald-600 mt-2">{summary.won}</p>
-                    <p className="text-[11px] text-neutral-500 mt-1">Leads fechados como proposta aceita.</p>
+                <div className="c4-panel p-4 xl:p-5">
+                    <p className="text-sm font-semibold">Ganhas</p>
+                    <p className="text-3xl leading-none font-extrabold text-emerald-600 mt-2">{summary.won}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Leads fechados como proposta aceita.</p>
                 </div>
-                <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 shadow-sm">
-                    <p className="text-[10px] uppercase tracking-[0.16em] text-neutral-400 font-bold">Perdidas</p>
-                    <p className="text-[22px] leading-none font-extrabold text-rose-600 mt-2">{summary.lost}</p>
-                    <p className="text-[11px] text-neutral-500 mt-1">Leads encerrados com perda registrada.</p>
+                <div className="c4-panel p-4 xl:p-5">
+                    <p className="text-sm font-semibold">Perdidas</p>
+                    <p className="text-3xl leading-none font-extrabold text-rose-600 mt-2">{summary.lost}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Leads encerrados com perda registrada.</p>
                 </div>
             </section>
 
@@ -721,11 +702,11 @@ const CRM: React.FC = () => {
                     <div>
                         <p className="text-xs uppercase tracking-[0.2em] text-neutral-400 font-bold">Pipeline</p>
                         <h2 className="text-base font-bold text-neutral-900 dark:text-white mt-1">
-                            Arraste os cards entre os estágios
+                            Arraste um lead para mudar de etapa
                         </h2>
                     </div>
                     <p className="text-[12px] text-neutral-400">
-                        O board agora ocupa a largura principal. Role horizontalmente para visualizar todas as colunas.
+                        Deslize para os lados para ver as outras etapas.
                     </p>
                 </div>
 

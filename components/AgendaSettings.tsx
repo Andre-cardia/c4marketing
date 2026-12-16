@@ -81,7 +81,7 @@ export default function AgendaSettings() {
                     void act('save');
                 }}
             >
-                <fieldset disabled={busy || !loaded} className="space-y-4">
+                <fieldset disabled={busy || !loaded} className="min-w-0 space-y-4">
                     <div className="grid sm:grid-cols-2 gap-3">
                         <label className="grid gap-1 text-sm">
                             Nome público
@@ -136,8 +136,8 @@ export default function AgendaSettings() {
                     {days.map((day, i) => {
                         const range = host.weekly[i];
                         return (
-                            <div key={day} className="flex items-center gap-2 text-sm">
-                                <label className="w-16 flex gap-2 items-center">
+                            <div key={day} className="flex flex-wrap items-center gap-2 text-sm">
+                                <label className="w-full sm:w-16 flex gap-2 items-center">
                                     <input
                                         type="checkbox"
                                         checked={!!range}
@@ -149,7 +149,7 @@ export default function AgendaSettings() {
                                     <>
                                         <input
                                             aria-label={'Início ' + day}
-                                            className={field}
+                                            className={field + ' flex-1 sm:flex-none'}
                                             type="time"
                                             required
                                             value={clock(range[0])}
@@ -158,7 +158,7 @@ export default function AgendaSettings() {
                                         até
                                         <input
                                             aria-label={'Fim ' + day}
-                                            className={field}
+                                            className={field + ' flex-1 sm:flex-none'}
                                             type="time"
                                             required
                                             value={clock(range[1])}

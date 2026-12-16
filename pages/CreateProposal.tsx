@@ -1,11 +1,11 @@
+import PageHeading from '../components/PageHeading';
 import { CommercialFields } from '../components/proposals/CommercialFields';
 import { businessDate, emptyConditions, readConditions } from '../lib/commercialConditions';
 import PaymentDates from '../components/proposals/PaymentDates';
 import { dateError, monthlyDates } from '../lib/paymentDates';
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import Header from '../components/Header';
 import { ArrowLeft, Check, DollarSign, Calendar, Target } from 'lucide-react';
 
 import { isRecurringContractService as isRecurringService } from '../lib/contractTerms';
@@ -99,31 +99,22 @@ const CreateProposal: React.FC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900">
-            <Header />
-
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                <div className="mb-8 flex items-center gap-4">
-                    <button onClick={() => navigate('/proposals')} className="p-2 hover:bg-slate-200 rounded-full transition-colors">
-                        <ArrowLeft className="w-6 h-6 text-slate-600" />
-                    </button>
-                    <h1 className="text-3xl font-bold text-slate-900">Nova Proposta</h1>
-                </div>
-
+        <div className="c4-proposal">
+            <PageHeading section={<Link to="/proposals"><ArrowLeft size={15} />Propostas</Link>} title="Nova Proposta" />
                 <div className="grid lg:grid-cols-3 gap-8">
                     {/* Left Column - Form */}
                     <div className="lg:col-span-2 space-y-8">
                         <form id="create-proposal-form" onSubmit={handleCreateProposal} className="space-y-8">
 
                             {/* Section 1: Basic Info */}
-                            <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100">
-                                <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                            <div className="c4-panel p-5 sm:p-8">
+                                <h2 className="text-xl mb-6 flex items-center gap-2">
                                     <div className="w-8 h-8 bg-brand-coral/10 text-brand-coral rounded-lg flex items-center justify-center text-sm">1</div>
                                     Dados do Cliente
                                 </h2>
                                 <div className="grid md:grid-cols-2 gap-6">
                                     <div>
-                                        <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+                                        <label className="block text-sm font-medium mb-2">
                                             Nome da Empresa <span className="text-red-500">*</span>
                                         </label>
                                         <input
@@ -136,7 +127,7 @@ const CreateProposal: React.FC = () => {
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+                                        <label className="block text-sm font-medium mb-2">
                                             Responsável <span className="text-red-500">*</span>
                                         </label>
                                         <input
@@ -152,8 +143,8 @@ const CreateProposal: React.FC = () => {
                             </div>
 
                             {/* Section 2: Services */}
-                            <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100">
-                                <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                            <div className="c4-panel p-5 sm:p-8">
+                                <h2 className="text-xl mb-6 flex items-center gap-2">
                                     <div className="w-8 h-8 bg-brand-coral/10 text-brand-coral rounded-lg flex items-center justify-center text-sm">2</div>
                                     Seleção de Serviços
                                 </h2>
@@ -165,7 +156,7 @@ const CreateProposal: React.FC = () => {
                                         const intro = serviceData?.introductoryRate;
 
                                         return (
-                                            <div key={service.id} className={`p-4 rounded-xl border transition-all duration-200 ${isSelected ? 'bg-slate-50 border-brand-coral shadow-sm' : 'border-slate-100 hover:bg-slate-50'}`}>
+                                            <div key={service.id} className={`p-4 rounded-xl border transition-all duration-200 ${isSelected ? 'bg-slate-50 dark:bg-neutral-800 border-brand-coral' : 'border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800'}`}>
                                                 <div className="flex flex-wrap items-center gap-4">
                                                     <input
                                                         type="checkbox"
@@ -211,7 +202,7 @@ const CreateProposal: React.FC = () => {
                                                             });
                                                         }
                                                     }}>
-                                                        <span className="font-bold text-slate-900 block">{service.label}</span>
+                                                        <span className="font-semibold block">{service.label}</span>
                                                         <span className="text-xs text-slate-500 uppercase tracking-wider">
                                                             {service.billingType === 'hybrid'
                                                                 ? 'Setup + Recorrente'
@@ -246,7 +237,7 @@ const CreateProposal: React.FC = () => {
                                                         <div className="w-full sm:w-80 animate-in slide-in-from-right-4 duration-300">
                                                             <div className="grid grid-cols-2 gap-2">
                                                                 <div>
-                                                                    <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Recorrência</label>
+                                                                    <label className="block text-sm font-medium mb-1">Recorrência</label>
                                                                     <input
                                                                         type="number"
                                                                         min="0" step="0.01" placeholder="R$ 0,00"
@@ -263,7 +254,7 @@ const CreateProposal: React.FC = () => {
                                                                     />
                                                                 </div>
                                                                 <div>
-                                                                    <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Setup</label>
+                                                                    <label className="block text-sm font-medium mb-1">Setup</label>
                                                                     <input
                                                                         type="number"
                                                                         min="0" step="0.01" placeholder="R$ 0,00"
@@ -284,7 +275,7 @@ const CreateProposal: React.FC = () => {
                                                 </div>
 
                                                 {isSelected && (
-                                                    <div className="mt-4 pl-10 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                                                    <div className="mt-4 sm:pl-10 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
                                                         {isRecurringService(service.id) && (
                                                             <div className="space-y-3 text-sm">
                                                                 <label className="flex items-center gap-2 font-medium cursor-pointer">
@@ -322,7 +313,7 @@ const CreateProposal: React.FC = () => {
                                                                                 <option value="repeat">Repetir nas primeiras mensalidades de cada renovação</option>
                                                                             </select>
                                                                         </label>
-                                                                        <p className="sm:col-span-2 text-slate-600">
+                                                                        <p className="sm:col-span-2 text-slate-600 dark:text-neutral-300">
                                                                             {Number.isFinite(intro.price) && getRecurringAmount(serviceData) > intro.price &&
                                                                                 <>Desconto de {formatCurrency(getRecurringAmount(serviceData) - intro.price)} por mês. </>}
                                                                             Mensalidade regular de {formatCurrency(getRecurringAmount(serviceData))}.
@@ -343,7 +334,7 @@ const CreateProposal: React.FC = () => {
                                                             </label>
                                                         )}
                                                         <div>
-                                                            <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Detalhamento do Serviço (Opcional)</label>
+                                                            <label className="block text-sm font-medium mb-1">Detalhamento do Serviço (Opcional)</label>
                                                             <textarea
                                                                 placeholder="Descreva aqui os detalhes específicos deste serviço para o contrato..."
                                                                 value={serviceData?.details || ''}
@@ -361,7 +352,7 @@ const CreateProposal: React.FC = () => {
                                                         {service.billingType === 'one_time' && (
                                                             <>
                                                                 <div>
-                                                                    <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Prazo Estimado de Entrega (Opcional)</label>
+                                                                    <label className="block text-sm font-medium mb-1">Prazo Estimado de Entrega (Opcional)</label>
                                                                     <input
                                                                         type="text"
                                                                         placeholder="Ex: 30 dias úteis após aprovação"
@@ -378,7 +369,7 @@ const CreateProposal: React.FC = () => {
                                                                 </div>
                                                                 {!serviceData?.complimentary && (
                                                                     <div>
-                                                                        <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Condições de Pagamento (Opcional)</label>
+                                                                        <label className="block text-sm font-medium mb-1">Condições de Pagamento (Opcional)</label>
                                                                         <textarea
                                                                             placeholder="Ex: 50% na assinatura + 50% na entrega"
                                                                             value={serviceData?.paymentTerms || ''}
@@ -406,15 +397,15 @@ const CreateProposal: React.FC = () => {
 
                             {/* Section 3: Traffic Details (Conditional) */}
                             {newProposal.services.some(s => isRecurringService(s.id)) && (
-                                <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 animate-in slide-in-from-bottom-4 duration-500">
-                                    <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                                <div className="c4-panel p-5 sm:p-8 animate-in slide-in-from-bottom-4 duration-500">
+                                    <h2 className="text-xl mb-6 flex items-center gap-2">
                                         <div className="w-8 h-8 bg-brand-coral/10 text-brand-coral rounded-lg flex items-center justify-center text-sm">3</div>
                                         Detalhes de Contrato Recorrente
                                     </h2>
                                     <div className="grid md:grid-cols-2 gap-6">
                                         {!conditions.media && newProposal.services.some(s => s.id === 'traffic_management') && (
                                             <div>
-                                                <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+                                                <label className="block text-sm font-medium mb-2">
                                                     Estimativa mensal de mídia (opcional)
                                                 </label>
                                                 <div className="relative">
@@ -424,14 +415,14 @@ const CreateProposal: React.FC = () => {
                                                         min="0" step="0.01"
                                                         value={newProposal.mediaLimit || ''}
                                                         onChange={e => setNewProposal({ ...newProposal, mediaLimit: parseFloat(e.target.value) || 0 })}
-                                                        className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
+                                                        className="w-full pl-12 pr-4 py-3 bg-white rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
                                                     />
                                                 </div>
                                                 <p className="text-xs text-slate-400 mt-2">A estimativa não autoriza gastos.</p>
                                             </div>
                                         )}
                                         <div>
-                                            <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+                                            <label className="block text-sm font-medium mb-2">
                                                 Tempo de Contrato (Meses) <span className="text-red-500">*</span>
                                             </label>
                                             <div className="relative">
@@ -446,7 +437,7 @@ const CreateProposal: React.FC = () => {
                                                         setNewProposal({ ...newProposal, contractDuration: e.target.valueAsNumber });
                                                         if (dates.length) setDates(monthlyDates(dates[0],e.target.valueAsNumber));
                                                     }}
-                                                    className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
+                                                    className="w-full pl-12 pr-4 py-3 bg-white rounded-xl border border-slate-200 focus:border-brand-coral outline-none transition-all"
                                                 />
                                             </div>
                                             <p className="text-xs text-slate-400 mt-2">Meses de fidelidade contratual.</p>
@@ -465,8 +456,7 @@ const CreateProposal: React.FC = () => {
                     {/* Right Column - Validation & Summary */}
                     <div className="lg:col-span-1">
                         <div className="sticky top-8 space-y-6">
-                            <div className="bg-slate-900 text-white p-8 rounded-[2rem] shadow-xl relative overflow-hidden">
-                                <div className="absolute top-0 right-0 w-32 h-32 bg-brand-coral opacity-20 -mr-16 -mt-16 rounded-full blur-2xl"></div>
+                            <div className="bg-slate-900 text-white p-5 xl:p-7 rounded-2xl relative overflow-hidden">
 
                                 <h3 className="text-lg font-bold mb-6 flex items-center gap-2">
                                     <DollarSign className="w-5 h-5 text-brand-coral" />
@@ -476,7 +466,7 @@ const CreateProposal: React.FC = () => {
                                 {!special && <div className="space-y-6">
                                     <div>
                                         <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Mensalidade total</p>
-                                        <p className="text-4xl font-black font-montserrat">{formatCurrency(monthlyTotal)}</p>
+                                        <p className="text-3xl font-semibold break-words">{formatCurrency(monthlyTotal)}</p>
                                         <div className="mt-2 space-y-1">
                                             {newProposal.services.filter(s => isRecurringService(s.id)).map(s => (
                                                 <div key={s.id} className="flex justify-between text-xs text-slate-400">
@@ -513,7 +503,7 @@ const CreateProposal: React.FC = () => {
                                     form="create-proposal-form"
                                     type="submit"
                                     disabled={loading || !!error || !newProposal.services.length}
-                                    className="w-full mt-8 bg-brand-coral text-white py-4 rounded-xl font-bold hover:bg-red-500 transition-all shadow-lg hover:shadow-brand-coral/30 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="c4-primary w-full mt-8"
                                 >
                                     {loading ? (
                                         <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
@@ -527,17 +517,17 @@ const CreateProposal: React.FC = () => {
                             </div>
 
                             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
-                                <h4 className="font-bold text-slate-900 mb-3 text-sm">Próximos Passos</h4>
+                                <h4 className="font-bold mb-3 text-sm">Próximos Passos</h4>
                                 <ul className="space-y-3">
-                                    <li className="flex gap-3 text-sm text-slate-600">
+                                    <li className="flex gap-3 text-sm text-slate-600 dark:text-neutral-300">
                                         <div className="w-1.5 h-1.5 rounded-full bg-slate-300 mt-2 flex-shrink-0"></div>
                                         Preencha os dados da empresa
                                     </li>
-                                    <li className="flex gap-3 text-sm text-slate-600">
+                                    <li className="flex gap-3 text-sm text-slate-600 dark:text-neutral-300">
                                         <div className="w-1.5 h-1.5 rounded-full bg-slate-300 mt-2 flex-shrink-0"></div>
                                         Selecione os serviços desejados
                                     </li>
-                                    <li className="flex gap-3 text-sm text-slate-600">
+                                    <li className="flex gap-3 text-sm text-slate-600 dark:text-neutral-300">
                                         <div className="w-1.5 h-1.5 rounded-full bg-slate-300 mt-2 flex-shrink-0"></div>
                                         Defina os valores de investimento
                                     </li>
@@ -546,7 +536,6 @@ const CreateProposal: React.FC = () => {
                         </div>
                     </div>
                 </div>
-            </main>
         </div>
     );
 };

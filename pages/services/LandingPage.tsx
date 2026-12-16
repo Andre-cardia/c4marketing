@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import Header from '../../components/Header';
+import { Link, useParams } from 'react-router-dom';
+import PageHeading from '../../components/PageHeading';
 import { ArrowLeft, Layout, Send, CheckCircle, Settings, Users, Plus, Edit, Eye, MessageSquare, Trash2, PenTool, LayoutTemplate, Share2, Activity } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import SurveyAnswersModal from './lp/SurveyAnswersModal';
@@ -26,7 +26,6 @@ interface LandingPage {
 
 const LandingPageManagement: React.FC = () => {
     const { id } = useParams<{ id: string }>();
-    const navigate = useNavigate();
     const [companyName, setCompanyName] = useState<string>('');
     const [lpProject, setLpProject] = useState<LandingPageProject | null>(null);
     const [landingPages, setLandingPages] = useState<LandingPage[]>([]);
@@ -166,44 +165,26 @@ const LandingPageManagement: React.FC = () => {
 
     const isSetupComplete = lpProject?.account_setup_status === 'completed' && lpProject?.briefing_status === 'completed';
 
-    if (loading) return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">Carregando...</div>;
+    if (loading) return <div className="py-24 text-center">Carregando...</div>;
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-900 pb-20">
-            <Header />
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {/* Header Section */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-                    <div>
-                        <button
-                            onClick={() => navigate('/projects')}
-                            className="flex items-center gap-2 text-slate-500 hover:text-brand-coral mb-4 transition-colors group"
-                        >
-                            <ArrowLeft size={20} className="group-hover:-translate-x-1 transition-transform" />
-                            Voltar para Projetos
-                        </button>
-                        <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                            <Layout className="w-8 h-8 text-green-500" />
-                            Gestão de Landing Pages
-                        </h1>
-                        <p className="text-xl text-slate-600 dark:text-slate-400 mt-2 font-medium">
-                            {companyName}
-                        </p>
-                    </div>
-                </div>
-
-                {/* Onboarding Section - Dark Corporate Look */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
-
-                    {/* 1. Survey - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group">
+        <div className="c4-service">
+            <PageHeading section={<Link to="/projects"><ArrowLeft size={15} />Projetos</Link>}
+                title="Landing pages" description={companyName}>
+                <button className="c4-primary" onClick={handleCreateLandingPage}>
+                    <Plus size={17} />Nova Landing Page
+                </button>
+            </PageHeading>
+            <div className="c4-service-grid">
+                    {/* 1. Survey */}
+                    <div className="c4-panel p-5 xl:p-7">
                         <div className="flex flex-col h-full justify-between relative z-10">
                             <div>
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2 bg-slate-800 rounded-lg">
-                                        <Send className="w-6 h-6 text-slate-400" />
+                                    <div className="c4-service-icon">
+                                        <Send className="w-5 h-5" />
                                     </div>
-                                    <h3 className="text-lg font-bold text-white">Pesquisa Inicial</h3>
+                                    <h3 className="text-lg">Pesquisa Inicial</h3>
                                 </div>
                             </div>
 
@@ -214,21 +195,21 @@ const LandingPageManagement: React.FC = () => {
                                         navigator.clipboard.writeText(url);
                                         alert('Link copiado para a área de transferência!');
                                     }}
-                                    className="w-full py-2.5 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                    className="c4-secondary w-full"
                                 >
                                     <Send size={16} />
                                     Enviar Pesquisa
                                 </button>
 
-                                <div className="pt-4 border-t border-slate-800">
+                                <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">STATUS</span>
+                                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">STATUS</span>
                                         {lpProject?.survey_status === 'completed' ? (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
                                                 <CheckCircle size={12} /> Validado
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-700 dark:text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
                                                 Pendente
                                             </span>
                                         )}
@@ -238,7 +219,7 @@ const LandingPageManagement: React.FC = () => {
                                         <div className="flex flex-col gap-2">
                                             <button
                                                 onClick={handleOpenSurveyModal}
-                                                className="w-full py-2 text-xs font-medium text-slate-300 hover:text-white bg-transparent border border-slate-700 hover:border-slate-600 rounded-lg transition-colors"
+                                                className="w-full py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-brand-coral bg-transparent border border-slate-200 dark:border-neutral-700 hover:border-brand-coral rounded-lg transition-colors"
                                             >
                                                 Ver Respostas Recebidas
                                             </button>
@@ -246,21 +227,21 @@ const LandingPageManagement: React.FC = () => {
                                             {lpProject.survey_status !== 'completed' ? (
                                                 <button
                                                     onClick={() => handleUpdateStatus('survey_status', 'completed')}
-                                                    className="w-full py-2 text-xs font-medium text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                                    className="w-full py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                                 >
                                                     Validar Formulário
                                                 </button>
                                             ) : (
                                                 <button
                                                     onClick={() => handleUpdateStatus('survey_status', 'pending')}
-                                                    className="flex items-center justify-center gap-1 text-[10px] text-slate-500 hover:text-slate-400 transition-colors mt-1"
+                                                    className="flex items-center justify-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-400 transition-colors mt-1"
                                                 >
                                                     <ArrowLeft size={10} /> Desvalidar Formulário
                                                 </button>
                                             )}
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-center text-slate-600 py-2">
+                                        <p className="text-xs text-center text-slate-600 dark:text-slate-400 py-2">
                                             Aguardando envio...
                                         </p>
                                     )}
@@ -269,15 +250,15 @@ const LandingPageManagement: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 2. Account Setup (Access Guide) - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group">
+                    {/* 2. Account Setup (Access Guide) */}
+                    <div className="c4-panel p-5 xl:p-7">
                         <div className="flex flex-col h-full justify-between relative z-10">
                             <div>
                                 <div className="flex items-center gap-3 mb-4">
-                                    <div className="p-2 bg-slate-800 rounded-lg">
-                                        <Settings className="w-6 h-6 text-slate-400" />
+                                    <div className="c4-service-icon">
+                                        <Settings className="w-5 h-5" />
                                     </div>
-                                    <h3 className="text-lg font-bold text-white">Configuração</h3>
+                                    <h3 className="text-lg">Configuração</h3>
                                 </div>
                             </div>
 
@@ -288,21 +269,21 @@ const LandingPageManagement: React.FC = () => {
                                         navigator.clipboard.writeText(url);
                                         alert('Link copiado para a área de transferência!');
                                     }}
-                                    className="w-full py-2.5 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-lg font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                    className="c4-secondary w-full"
                                 >
                                     <Settings size={16} />
                                     Enviar Guia de Acesso
                                 </button>
 
-                                <div className="pt-4 border-t border-slate-800">
+                                <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">STATUS</span>
+                                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">STATUS</span>
                                         {lpProject?.account_setup_status === 'completed' ? (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
                                                 <CheckCircle size={12} /> Validado
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
+                                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-amber-700 dark:text-amber-400 bg-amber-400/10 text-xs font-bold border border-amber-400/20">
                                                 Pendente
                                             </span>
                                         )}
@@ -312,7 +293,7 @@ const LandingPageManagement: React.FC = () => {
                                         <div className="flex flex-col gap-2">
                                             <button
                                                 onClick={handleOpenAccessGuideModal}
-                                                className="w-full py-2 text-xs font-medium text-slate-300 hover:text-white bg-transparent border border-slate-700 hover:border-slate-600 rounded-lg transition-colors"
+                                                className="w-full py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-brand-coral bg-transparent border border-slate-200 dark:border-neutral-700 hover:border-brand-coral rounded-lg transition-colors"
                                             >
                                                 Ver Respostas Recebidas
                                             </button>
@@ -320,21 +301,21 @@ const LandingPageManagement: React.FC = () => {
                                             {lpProject.account_setup_status !== 'completed' ? (
                                                 <button
                                                     onClick={() => handleUpdateStatus('account_setup_status', 'completed')}
-                                                    className="w-full py-2 text-xs font-medium text-emerald-400 hover:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                                    className="w-full py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline border border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                                 >
                                                     Validar Configuração
                                                 </button>
                                             ) : (
                                                 <button
                                                     onClick={() => handleUpdateStatus('account_setup_status', 'pending')}
-                                                    className="flex items-center justify-center gap-1 text-[10px] text-slate-500 hover:text-slate-400 transition-colors mt-1"
+                                                    className="flex items-center justify-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-400 transition-colors mt-1"
                                                 >
                                                     <ArrowLeft size={10} /> Desvalidar
                                                 </button>
                                             )}
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-center text-slate-600 py-2">
+                                        <p className="text-xs text-center text-slate-600 dark:text-slate-400 py-2">
                                             Aguardando dados de acesso...
                                         </p>
                                     )}
@@ -343,21 +324,21 @@ const LandingPageManagement: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 3. Briefing Meeting - Dark Corporate Style */}
-                    <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-lg relative overflow-hidden group flex flex-col">
+                    {/* 3. Briefing Meeting */}
+                    <div className="c4-panel p-5 xl:p-7 flex flex-col">
                         <div className="flex-1">
                             <div className="flex items-center gap-3 mb-4">
-                                <div className="p-2 bg-slate-800 rounded-lg">
-                                    <Users className="w-6 h-6 text-slate-400" />
+                                <div className="c4-service-icon">
+                                    <Users className="w-5 h-5" />
                                 </div>
-                                <h3 className="text-lg font-bold text-white">Reunião de Briefing</h3>
+                                <h3 className="text-lg">Reunião de Briefing</h3>
                             </div>
                             {lpProject?.briefing_status === 'completed' ? (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-400/10 text-xs font-bold border border-emerald-400/20">
                                     <CheckCircle size={14} /> Briefing Realizado
                                 </span>
                             ) : (
-                                <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+                                <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
                                     Alinhe as expectativas e o design da página.
                                 </p>
                             )}
@@ -367,14 +348,14 @@ const LandingPageManagement: React.FC = () => {
                             {lpProject?.briefing_status !== 'completed' ? (
                                 <button
                                     onClick={() => handleUpdateStatus('briefing_status', 'completed')}
-                                    className="w-full py-3 px-4 bg-transparent border border-brand-coral text-brand-coral hover:bg-brand-coral/10 rounded-xl font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                    className="c4-secondary w-full"
                                 >
                                     Confirmar Reunião
                                 </button>
                             ) : (
                                 <button
                                     onClick={() => handleUpdateStatus('briefing_status', 'pending')}
-                                    className="flex items-center justify-center gap-1 text-[10px] text-slate-500 hover:text-slate-400 transition-colors mt-2 w-full"
+                                    className="flex items-center justify-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-400 transition-colors mt-2 w-full"
                                 >
                                     <ArrowLeft size={10} /> Reabrir Briefing
                                 </button>
@@ -382,37 +363,22 @@ const LandingPageManagement: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 4. Action: New LP Button - Dashed Outline Style */}
-                    <div className="flex items-center justify-center h-full">
-                        <button
-                            onClick={handleCreateLandingPage}
-                            className="w-full h-full min-h-[280px] rounded-2xl border border-dashed border-slate-700 hover:border-brand-coral/50 bg-slate-900/50 hover:bg-slate-900 transition-all flex flex-col items-center justify-center gap-4 group cursor-pointer"
-                        >
-                            <div className="w-12 h-12 rounded-full flex items-center justify-center bg-slate-800 text-slate-400 group-hover:bg-brand-coral group-hover:text-white transition-all">
-                                <Plus size={24} />
-                            </div>
-                            <span className="text-xs font-bold tracking-widest uppercase text-slate-400 group-hover:text-white">
-                                Nova Landing Page
-                            </span>
-                        </button>
-                    </div>
-                </div>
+            </div>
 
-                {/* Landing Pages List */}
                 <div className="space-y-8">
-                    <div className="flex items-center gap-3 mb-6 border-l-4 border-green-500 pl-4">
+                    <div className="flex items-center gap-3 mb-6">
                         <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Páginas em Produção</h2>
                     </div>
 
                     {landingPages.map(page => (
-                        <div key={page.id} className="bg-slate-900 border border-slate-800 p-0 rounded-2xl shadow-lg relative overflow-hidden">
+                        <div key={page.id} className="c4-panel">
                             {/* Page Header */}
-                            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-800/50">
+                            <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex flex-wrap gap-3 items-center justify-between bg-slate-50 dark:bg-neutral-800/50">
                                 <div className="flex items-center gap-3">
                                     <span className="p-2 bg-green-500/10 text-green-400 rounded-lg border border-green-500/20">
                                         <Layout size={20} />
                                     </span>
-                                    <h3 className="text-lg font-bold text-white">{page.name}</h3>
+                                    <h3 className="text-lg">{page.name}</h3>
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <span className="text-xs font-mono text-slate-500">{new Date(page.created_at).toLocaleDateString()}</span>
@@ -428,7 +394,7 @@ const LandingPageManagement: React.FC = () => {
 
                             {/* Status Flow */}
                             <div className="p-6">
-                                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                                <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
                                     {STATUS_FLOW.map((step, idx) => {
                                         const currentIndex = getStatusIndex(page.status);
                                         const isCompleted = idx <= currentIndex;
@@ -449,18 +415,18 @@ const LandingPageManagement: React.FC = () => {
                                                         ? 'border-brand-coral/50 bg-brand-coral/10'
                                                         : isCompleted
                                                             ? 'border-emerald-500/20 bg-emerald-500/5'
-                                                            : 'border-slate-800 bg-slate-900/50 opacity-60 cursor-default'
+                                                            : 'border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/50 cursor-default'
                                                     }
                                                     ${isNext ? 'hover:border-brand-coral hover:bg-slate-800 hover:text-brand-coral cursor-pointer border-dashed hover:shadow-md' : ''}
                                                 `}
                                             >
                                                 <div className={`mb-3 transition-transform group-hover:scale-110 
-                                                    ${isCurrent ? 'text-brand-coral' : isCompleted ? 'text-emerald-400' : 'text-slate-500'}
+                                                    ${isCurrent ? 'text-brand-coral' : isCompleted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}
                                                 `}>
                                                     <step.icon size={28} />
                                                 </div>
                                                 <span className={`text-sm font-bold text-center
-                                                    ${isCurrent ? 'text-brand-coral' : isCompleted ? 'text-emerald-400' : 'text-slate-500'}
+                                                    ${isCurrent ? 'text-brand-coral' : isCompleted ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}
                                                 `}>
                                                     {step.label}
                                                 </span>
@@ -475,14 +441,13 @@ const LandingPageManagement: React.FC = () => {
                     ))}
 
                     {landingPages.length === 0 && (
-                        <div className="text-center py-16 bg-slate-900/50 rounded-2xl border border-slate-800 border-dashed">
+                        <div className="text-center py-16 c4-panel">
                             <p className="text-slate-500 mb-4">Nenhuma Landing Page criada.</p>
-                            <p className="text-slate-600 text-sm">Clique em "Nova Landing Page" acima para começar.</p>
+                            <p className="text-slate-600 dark:text-slate-400 text-sm">Clique em "Nova Landing Page" acima para começar.</p>
                         </div>
                     )}
                 </div>
 
-            </main>
 
             {/* Survey Modal */}
             <SurveyAnswersModal

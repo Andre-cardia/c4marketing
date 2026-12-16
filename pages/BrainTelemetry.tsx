@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useUserRole } from '../lib/UserRoleContext';
@@ -207,14 +208,14 @@ interface KPICardProps {
 }
 
 const KPICard: React.FC<KPICardProps> = ({ label, value, icon: Icon, iconColor, bgColor, sub }) => (
-    <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 flex items-start gap-4">
+    <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 sm:p-5 flex flex-col sm:flex-row items-start gap-3 sm:gap-4 [overflow-wrap:anywhere]">
         <div className={`p-3 rounded-xl ${bgColor}`}>
             <Icon size={20} className={iconColor} />
         </div>
         <div className="flex-1 min-w-0">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 font-medium uppercase tracking-wider">{label}</p>
-            <p className="text-2xl font-bold text-neutral-900 dark:text-white mt-0.5">{value}</p>
-            {sub && <p className="text-xs text-neutral-400 mt-0.5">{sub}</p>}
+            <p className="text-sm font-semibold">{label}</p>
+            <p className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-white mt-0.5">{value}</p>
+            {sub && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{sub}</p>}
         </div>
     </div>
 );
@@ -371,28 +372,14 @@ const BrainTelemetry: React.FC = () => {
     };
 
     return (
-        <div className="p-6 space-y-6 max-w-7xl mx-auto">
-
-            {/* ── Header ── */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-brand-coral/10 rounded-xl">
-                        <Activity size={22} className="text-brand-coral" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-neutral-900 dark:text-white">Telemetria IA</h1>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                            Execuções dos agentes do Segundo Cérebro
-                        </p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2">
+        <div className="space-y-6">
+            <PageHeading section="Inteligência artificial" title="Telemetria IA">
                     {([7, 30, 90] as Period[]).map((p) => (
                         <button
                             key={p}
+                            aria-pressed={days === p}
                             onClick={() => setDays(p)}
-                            className={`px-4 py-1.5 rounded-xl text-sm font-semibold transition-all ${days === p
+                            className={`px-4 py-3 rounded-xl text-sm font-semibold transition-all ${days === p
                                 ? 'bg-brand-coral text-white shadow-md shadow-brand-coral/20'
                                 : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:border-brand-coral/50'
                                 }`}
@@ -402,13 +389,12 @@ const BrainTelemetry: React.FC = () => {
                     ))}
                     <button
                         onClick={() => fetchData(days)}
-                        className="p-1.5 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-500 hover:text-brand-coral transition-colors"
+                        className="c4-secondary"
                         title="Atualizar"
                     >
                         <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
                     </button>
-                </div>
-            </div>
+            </PageHeading>
 
             {/* ── KPI Cards — execuções ── */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -456,7 +442,7 @@ const BrainTelemetry: React.FC = () => {
             >
                 <div className="flex items-center gap-2 mb-3">
                     <ShieldAlert size={16} className={memorySloAlert ? 'text-red-500' : 'text-brand-coral'} />
-                    <h2 className="text-sm font-bold text-neutral-800 dark:text-white">SLO Memoria Cognitiva (24h)</h2>
+                    <h2 className="text-sm font-bold text-neutral-800 dark:text-white">SLO da memória cognitiva (24h)</h2>
                     {memorySlo?.alerts?.overall && (
                         <span
                             className={`ml-auto text-xs font-bold px-2 py-0.5 rounded-full ${
@@ -473,7 +459,7 @@ const BrainTelemetry: React.FC = () => {
                 {memorySloError ? (
                     <p className="text-xs text-red-500">{memorySloError}</p>
                 ) : !memorySlo ? (
-                    <p className="text-xs text-neutral-400">SLO de memoria ainda nao disponivel.</p>
+                    <p className="text-xs text-neutral-400">SLO de memória ainda não disponível.</p>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                         <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/50">
@@ -726,7 +712,7 @@ const BrainTelemetry: React.FC = () => {
                             <button
                                 key={p}
                                 onClick={() => setTaskDays(p)}
-                                className={`px-4 py-1.5 rounded-xl text-sm font-semibold transition-all ${taskDays === p
+                                className={`px-4 py-3 rounded-xl text-sm font-semibold transition-all ${taskDays === p
                                     ? 'bg-blue-500 text-white shadow-md shadow-blue-500/20'
                                     : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:border-blue-400/50'
                                     }`}

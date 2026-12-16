@@ -25,7 +25,7 @@ const routes = [
     ['/proposals', 'Proposals', sales, 'Propostas'],
     ['/crm', 'CRM', sales, 'CRM'],
     ['/crm-chat', 'CRMChat', sales, 'Chat CRM'],
-    ['/commercial-dashboard', 'CommercialDashboard', sales, 'Dashboard Fin.'],
+    ['/commercial-dashboard', 'CommercialDashboard', sales, 'Financeiro'],
     ['/projects', 'Projects', projects, 'Projetos'],
     ['/projects/7/traffic', 'TrafficManagement', projects],
     ['/projects/7/traffic/strategy', 'StrategyMeeting', projects],
@@ -184,11 +184,16 @@ async function check(role) {
         if (role) {
             await login(page);
             await page.waitForURL(site + home);
-            const ready = () => text(({ '/dashboard': 'Ver Agenda Completa', '/account': 'Minha Conta', '/client': 'Projeto não localizado' })[home]);
+            const ready = () => text(({ '/dashboard': 'Ver agenda completa', '/account': 'Minha Conta', '/client': 'Projeto não localizado' })[home]);
             await ready();
             await count(page.locator('[role=status]'), false, 'login sem aviso');
             await page.reload();
             await ready();
+            if (internal.includes(role)) {
+                await page.getByRole('heading', { name: 'Visão geral' }).waitFor();
+                assert.equal(await page.locator('aside nav [aria-current=page]').getAttribute('aria-label'), 'Dashboard');
+                await count(page.getByRole('button', {name:'Novo aviso',exact:true}), role === 'gestor', 'aviso no dashboard');
+            }
             for (const [, , roles, label] of routes) {
                 if (label) await count(page.locator('aside button[aria-label="' + label + '"]'), roles.includes(role), label);
             }
@@ -196,12 +201,12 @@ async function check(role) {
             if (internal.includes(role)) {
                 const canOpen = projects.includes(role);
                 await count(page.getByRole('button', { name: 'Relatório', exact: true }), role === 'gestor', 'relatório de acessos');
-                await count(page.getByText('Acessos Recentes', { exact: true }), role === 'gestor', 'acessos recentes');
+                await count(page.getByText('Acessos recentes', { exact: true }), role === 'gestor', 'acessos recentes');
                 await count(page.getByText('Prioridades', { exact: true }), canOpen, 'prioridades');
                 assert.equal(state.reads.includes('access_logs'), role === 'gestor', role + ' consultas de acessos');
-                await count(page.getByText('Ver Todos os Projetos'), canOpen, 'projetos');
+                await count(page.getByText('Ver todos os projetos'), canOpen, 'projetos');
                 await count(page.locator('[title="Ver Kanban"]'), false, 'sem tarefas');
-                await page.getByText('Ver Agenda Completa').click();
+                await page.getByText('Ver agenda completa').click();
                 await text('Agenda C4');
                 await text('Reunião simulada');
                 await count(page.getByText('Toda a equipe', {exact:true}),role==='gestor','controle de equipe');
@@ -290,8 +295,12 @@ async function check(role) {
             if (role === 'leitor') {
                 await page.setViewportSize({ width: 390, height: 844 });
                 await page.locator('[aria-label="Abrir menu"]').click();
+                await page.getByRole('dialog', {name:'Navegação'}).waitFor();
+                await page.keyboard.press('Escape');
+                await page.locator('dialog[aria-label="Navegação"]').waitFor({ state: 'hidden' });
+                await page.locator('[aria-label="Abrir menu"]').click();
                 await page.locator('button[aria-label="Minha Conta"]').last().click();
-                await page.locator('.pointer-events-none [aria-label="Fechar menu"]').waitFor({ state: 'attached' });
+                await page.locator('dialog[aria-label="Navegação"]').waitFor({ state: 'hidden' });
                 await page.goto(site + '/dashboard');
                 await text('Minha Conta');
                 await page.getByRole('status').getByText('Fechar').click();
@@ -404,11 +413,17 @@ async function checkSession() {
         await page.goto(site + '/users');
         await refreshed;
         await page.locator('aside [aria-label="Usuários"]').waitFor();
+        await page.locator('aside [title="Recolher menu"]').click();
+        await page.locator('aside [title="Modo escuro"]').click();
+        await page.reload();
+        await page.locator('html.dark aside [title="Expandir menu"]').click();
+        await page.locator('aside [title="Modo claro"]').click();
+        await page.locator('html:not(.dark) aside [title="Recolher menu"]').waitFor();
         await page.goto(site + '/?type=recovery');
         await page.waitForURL(site + '/recover-password?type=recovery');
         await page.getByText('Recuperação de Senha', { exact: true }).waitFor();
         await page.goto(site + '/users');
-        await page.locator('header button[title="Sair"]').click();
+        await page.locator('aside button[title="Sair"]').click();
         await page.waitForURL(site + '/');
         state.role = 'leitor';
         await login(page);

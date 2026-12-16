@@ -1,0 +1,42 @@
+main.c4-auth {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100svh;
+    color: #fff;
+    background: linear-gradient(90deg, #060608 17%, #060608e0 34%, #06060808 74%), url('/admin/ia.webp') center right/cover no-repeat, #060608;
+    padding: clamp(26px, 4vw, 65px) 7vw;
+}
+.c4-auth img { width: 96px; }
+.c4-auth-content { align-self: center; width: min(100%,400px); min-width: 0; padding: 54px 0; }
+.c4-auth .c4-section { color: #d9d9df; display: flex; align-items: center; gap: 9px; }
+.c4-auth .c4-section::before { content: ""; width: 6px; height: 6px; background: var(--point); border-radius: 50%; }
+.c4-auth h1 { margin: 12px 0 32px; }
+.c4-auth p { color: #d9d9df; font-size: 14px; line-height: 1.55; margin: 16px 0; overflow-wrap: anywhere; }
+.c4-auth p[role="alert"] { color: #ffabb1; }
+.c4-auth p[role="status"] { color: #8ee8be; }
+.c4-auth form { display: grid; gap: 20px; }
+.c4-auth label { display: block; color: #ebebef; font-size: 14px; font-weight: 550; }
+.c4-auth input {
+    display: block;
+    background: #18191ee6;
+    color: white;
+    margin-top: 8px;
+    width: 100%;
+    border: 1px solid #ffffff38;
+    font-size: 16px;
+    padding: 13px 14px;
+    border-radius: 10px;
+}
+.c4-auth .c4-primary { min-height: 52px; margin-top: 6px; font-size: 16px; }
+.c4-reveal { position: relative; }
+.c4-reveal input { padding-right: 54px; }
+.c4-reveal button { position: absolute; top: 0; right: 0; width: 52px; height: 100%; display: grid; place-items: center; color: #ccc; }
+.c4-access-links { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+.c4-access-links button { font-size: 14px; min-height: 44px; color: #ebebef; }
+.c4-access-links button:hover { text-decoration: underline; }
+.c4-auth footer { color: #b4b5bf; font-size: 13px; }
+@media (max-width: 820px) {
+    .c4-auth { background-image: linear-gradient(180deg, #06060855, #060608d9 28%, #060608f0 86%), url('/admin/ia.webp'); background-position: 72% center; }
+    .c4-auth img { width: 78px; }
+    .c4-auth-content { margin: auto; padding-block: 36px; }
+}

@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import { businessDate, CONDITIONS_REVISION, type CommercialConditions } from '../lib/commercialConditions';
 import { ContractSigning } from '../components/proposals/ContractSigning';
@@ -724,33 +725,18 @@ const Proposals: React.FC = () => {
     return (
         <div className="space-y-8">
             {signing && <ContractSigning staff proposal={signing} close={()=>{setSigning(null);void fetchData();}} />}
-            <div className="flex flex-col md:flex-row justify-between items-end md:items-center mb-8 gap-4">
-                <div>
-                    <h2 className="text-2xl font-bold text-neutral-900 dark:text-white">Gerenciar Propostas</h2>
-                    <p className="text-neutral-500 dark:text-neutral-400 text-sm">Crie, edite e acompanhe suas propostas comerciais.</p>
-                </div>
-                <div className="flex gap-4">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400" />
-                        <input
-                            type="text"
-                            placeholder="Buscar propostas..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="pl-10 pr-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:border-brand-coral outline-none transition-all w-64 text-neutral-600 dark:text-neutral-300 placeholder:text-neutral-400"
-                        />
-                    </div>
-                    {canCreate && (
-                        <button
-                            onClick={() => navigate('/proposals/new')}
-                            className="bg-transparent border-2 border-brand-coral text-brand-coral hover:bg-brand-coral hover:text-white px-6 py-2 rounded-xl font-bold transition-all shadow-lg shadow-brand-coral/10 flex items-center gap-2"
-                        >
-                            <Plus size={20} />
-                            <span className="hidden sm:inline">Nova Proposta</span>
-                        </button>
-                    )}
-                </div>
-            </div>
+            <PageHeading section="Comercial" title="Propostas" description="Acompanhe as propostas enviadas e os contratos aceitos.">
+                <label className="c4-search">
+                    <Search size={17} />
+                    <input type="search" aria-label="Buscar propostas" placeholder="Buscar propostas"
+                        value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                </label>
+                {canCreate && (
+                    <button className="c4-primary" onClick={() => navigate('/proposals/new')}>
+                        <Plus size={17} />Nova Proposta
+                    </button>
+                )}
+            </PageHeading>
 
             <div className="mb-12 bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden transition-colors">
                 {loading ? (
@@ -770,35 +756,32 @@ const Proposals: React.FC = () => {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
+                        <table className="c4-records w-full text-left border-collapse">
                             <thead>
                                 <tr className="bg-neutral-50 dark:bg-neutral-950/50 border-b border-neutral-100 dark:border-neutral-800 text-xs text-neutral-400 uppercase tracking-wider">
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortProposals('created_at')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortProposals('created_at')}>
                                             Data
                                             {getSortIconProposal('created_at')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortProposals('company_name')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortProposals('company_name')}>
                                             Empresa
                                             {getSortIconProposal('company_name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortProposals('responsible_name')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortProposals('responsible_name')}>
                                             Responsável
                                             {getSortIconProposal('responsible_name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th className="p-5 font-bold">Link</th>
                                     <th className="p-5 font-bold text-right">Ações</th>
@@ -809,7 +792,7 @@ const Proposals: React.FC = () => {
                                     .filter(proposal => !acceptances.some(acc => acc.proposal_id === proposal.id))
                                     .map((proposal) => (
                                         <tr key={proposal.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors">
-                                            <td className="p-5">
+                                            <td data-label="Data" className="p-5">
                                                 <div className="flex items-center gap-2">
                                                     <Calendar className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
                                                     <span className="font-medium text-neutral-700 dark:text-neutral-200">
@@ -817,19 +800,19 @@ const Proposals: React.FC = () => {
                                                     </span>
                                                 </div>
                                             </td>
-                                            <td className="p-5">
+                                            <td data-label="Empresa" className="p-5">
                                                 <div className="flex items-center gap-2">
                                                     <Building className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
                                                     <span className="font-bold text-neutral-900 dark:text-white">{proposal.company_name}</span>
                                                 </div>
                                             </td>
-                                            <td className="p-5">
+                                            <td data-label="Responsável" className="p-5">
                                                 <div className="flex items-center gap-2">
                                                     <Users className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
                                                     <span>{proposal.responsible_name}</span>
                                                 </div>
                                             </td>
-                                            <td className="p-5">
+                                            <td data-label="Link" className="p-5">
                                                 <div className="flex items-center gap-3">
                                                     {canManageFinancialReview && <button onClick={()=>setSigning(proposal)} className="font-bold hover:underline">Assinatura</button>}
                                                     <button
@@ -849,7 +832,7 @@ const Proposals: React.FC = () => {
                                                     </a>
                                                 </div>
                                             </td>
-                                            <td className="p-5 text-right">
+                                            <td data-label="Ações" className="p-5 text-right">
                                                 <button
                                                     onClick={() => handleDeleteProposal(proposal.id)}
                                                     className="text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-all"
@@ -873,7 +856,7 @@ const Proposals: React.FC = () => {
 
             {pendingFinancialReviewCount > 0 && (
                 <div className="rounded-c4 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
-                    <span className="font-bold">{pendingFinancialReviewCount} aceite(s)</span> aguardando revisao financeira.
+                    <span className="font-bold">{pendingFinancialReviewCount} aceite(s)</span> aguardando revisão financeira.
                     {pendingBlockedFinancialReviewCount > 0 && (
                         <span className="ml-2">
                             {pendingBlockedFinancialReviewCount} com receita nao recorrente bloqueada na projecao.
@@ -889,55 +872,50 @@ const Proposals: React.FC = () => {
                     <div className="p-8 text-center text-neutral-400">Nenhum aceite registrado ainda.</div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
+                        <table className="c4-records w-full text-left border-collapse">
                             <thead>
                                 <tr className="bg-neutral-50 dark:bg-neutral-950/50 border-b border-neutral-100 dark:border-neutral-800 text-xs text-neutral-400 uppercase tracking-wider">
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortAcceptances('timestamp')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('timestamp')}>
                                             Data
                                             {getSortIconAcceptance('timestamp')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortAcceptances('name')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('name')}>
                                             Cliente
                                             {getSortIconAcceptance('name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortAcceptances('company_name')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('company_name')}>
                                             Empresa (CNPJ)
                                             {getSortIconAcceptance('company_name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th className="p-5 font-bold">Contrato</th>
                                     <th className="p-5 font-bold">Financeiro</th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortAcceptances('expiration_date')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('expiration_date')}>
                                             Validade
                                             {getSortIconAcceptance('expiration_date')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSortAcceptances('status')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('status')}>
                                             Status
                                             {getSortIconAcceptance('status')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th className="p-5 font-bold text-right">Ações</th>
                                 </tr>
@@ -945,7 +923,7 @@ const Proposals: React.FC = () => {
                             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800 text-sm text-neutral-600 dark:text-neutral-300">
                                 {filteredAcceptances.map((acc) => (
                                     <tr key={acc.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors align-top">
-                                        <td className="p-5">
+                                        <td data-label="Data" className="p-5">
                                             <div className="flex items-center gap-2">
                                                 <Calendar className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
                                                 <span className="font-medium text-neutral-700 dark:text-neutral-200">
@@ -956,7 +934,7 @@ const Proposals: React.FC = () => {
                                                 {new Date(acc.timestamp).toLocaleTimeString('pt-BR')}
                                             </span>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Cliente" className="p-5">
                                             <div className="flex items-center gap-2 mb-1">
                                                 <Users className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
                                                 <span className="font-bold text-neutral-900 dark:text-white">{acc.name}</span>
@@ -969,7 +947,7 @@ const Proposals: React.FC = () => {
                                                 placeholder="Adicionar email"
                                             />
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Empresa" className="p-5">
                                             <div className="flex flex-col gap-1">
                                                 <div className="flex items-center gap-2">
                                                     <Building className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
@@ -987,7 +965,7 @@ const Proposals: React.FC = () => {
                                                 />
                                             </div>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Contrato" className="p-5">
                                             <div className="flex items-center gap-2">
                                                 <a
                                                     href={`/contracts/${acc.id}`}
@@ -1013,7 +991,7 @@ const Proposals: React.FC = () => {
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="p-5 min-w-[240px]">
+                                        <td data-label="Financeiro" className="p-5 min-w-[240px]">
                                             {(() => {
                                                 const financial = getFinancialReviewPresentation(acc);
 
@@ -1030,7 +1008,7 @@ const Proposals: React.FC = () => {
                                                                 onClick={() => openFinancialReview(acc)}
                                                                 className="inline-flex items-center gap-2 rounded-lg border border-brand-coral/30 px-3 py-1.5 text-xs font-bold text-brand-coral hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
                                                             >
-                                                                {isFinancialReviewPending(acc) ? 'Revisar financeiro' : 'Editar revisao'}
+                                                                {isFinancialReviewPending(acc) ? 'Revisar financeiro' : 'Editar revisão'}
                                                             </button>
                                                         ) : isFinancialReviewPending(acc) ? (
                                                             <span className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-1.5 text-xs font-bold text-neutral-500 dark:text-neutral-300">
@@ -1045,7 +1023,7 @@ const Proposals: React.FC = () => {
                                                 );
                                             })()}
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Validade" className="p-5">
                                             <input
                                                 type="date"
                                                 value={acc.expiration_date || ''}
@@ -1053,7 +1031,7 @@ const Proposals: React.FC = () => {
                                                 className="bg-transparent border border-neutral-200 dark:border-neutral-700 rounded-lg px-2 py-1 text-xs text-neutral-600 dark:text-neutral-300 outline-none focus:border-brand-coral transition-colors"
                                             />
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Status" className="p-5">
                                             <select
                                                 value={acc.status || 'Inativo'}
                                                 onChange={(e) => handleStatusChange(acc.id, e.target.value)}
@@ -1066,7 +1044,7 @@ const Proposals: React.FC = () => {
                                                 <option value="Finalizado">Finalizado</option>
                                             </select>
                                         </td>
-                                        <td className="p-5 text-right flex items-center justify-end gap-2">
+                                        <td data-label="Ações" className="p-5 text-right flex items-center justify-end gap-2">
                                             <button
                                                 onClick={() => handleDeleteAcceptance(acc.id)}
                                                 className="text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-all"

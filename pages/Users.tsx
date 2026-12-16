@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
@@ -204,30 +205,16 @@ const Users: React.FC = () => {
 
     return (
         <div className="space-y-8">
-            <div className="flex justify-between items-end mb-8">
-                <div>
-                    <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Gerenciar Usuários</h2>
-                    <p className="text-slate-500 dark:text-slate-400 text-sm">Cadastre e controle os níveis de acesso da equipe.</p>
-                </div>
-                {userRole === 'gestor' && (
-                    <div className="flex gap-3">
-                        <button
-                            onClick={() => setShowNoticeModal(true)}
-                            className="bg-transparent border-2 border-amber-500 text-amber-500 hover:bg-amber-500 hover:text-white px-5 py-2.5 rounded-c4 font-bold text-sm flex items-center gap-2 transition-colors shadow-lg shadow-amber-500/10"
-                        >
-                            <Bell className="w-4 h-4" />
-                            Criar Aviso
-                        </button>
-                        <button
-                            onClick={() => setShowModal(true)}
-                            className="bg-transparent border-2 border-brand-coral text-brand-coral hover:bg-brand-coral hover:text-white px-5 py-2.5 rounded-c4 font-bold text-sm flex items-center gap-2 transition-colors shadow-lg shadow-brand-coral/10"
-                        >
-                            <Plus className="w-4 h-4" />
-                            Novo Usuário
-                        </button>
-                    </div>
-                )}
-            </div>
+            <PageHeading section="Administração" title="Usuários" description="Cadastre pessoas e defina o nível de acesso de cada uma.">
+                {userRole === 'gestor' && <>
+                    <button onClick={() => setShowNoticeModal(true)} className="c4-secondary">
+                        <Bell size={16} />Criar aviso
+                    </button>
+                    <button onClick={() => setShowModal(true)} className="c4-primary">
+                        <Plus size={17} />Novo usuário
+                    </button>
+                </>}
+            </PageHeading>
 
             {/* Users List */}
             <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden">
@@ -240,7 +227,7 @@ const Users: React.FC = () => {
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
+                        <table className="c4-records w-full text-left border-collapse">
                             <thead>
                                 <tr className="bg-slate-50 dark:bg-neutral-950/50 border-b border-slate-100 dark:border-neutral-800 text-xs text-slate-400 uppercase tracking-wider">
                                     <th className="p-5 font-bold">Usuário</th>
@@ -252,10 +239,10 @@ const Users: React.FC = () => {
                             <tbody className="divide-y divide-slate-100 dark:divide-neutral-800 text-sm">
                                 {users.map((user) => (
                                     <tr key={user.id} className="hover:bg-slate-50 dark:hover:bg-neutral-800/50 transition-colors">
-                                        <td className="p-5">
+                                        <td data-label="Usuário" className="p-5">
                                             <div className="font-bold text-slate-800 dark:text-white">{user.name}</div>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Contato" className="p-5">
                                             <div className="flex flex-col gap-1">
                                                 <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                                                     <Mail className="w-3 h-3 text-slate-400" />
@@ -267,12 +254,13 @@ const Users: React.FC = () => {
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Nível de acesso" className="p-5">
                                             {userRole === 'gestor' ? (
                                                 <select
+                                                    aria-label={`Nível de acesso de ${user.name}`}
                                                     value={user.role}
                                                     onChange={(e) => handleUpdateRole(user.id, e.target.value)}
-                                                    className={`px-2.5 py-1 rounded-c4 text-xs font-bold border uppercase tracking-wide cursor-pointer outline-none focus:ring-2 focus:ring-brand-coral/20 ${getRoleBadge(user.role)}`}
+                                                    className={`px-2.5 py-1 rounded-c4 text-sm font-medium border cursor-pointer outline-none focus:ring-2 focus:ring-brand-coral/20 ${getRoleBadge(user.role)}`}
                                                 >
                                                     <option value="leitor">Leitor</option>
                                                     <option value="comercial">Comercial</option>
@@ -287,7 +275,7 @@ const Users: React.FC = () => {
                                             )}
                                         </td>
                                         {userRole === 'gestor' && (
-                                            <td className="p-5 text-right">
+                                            <td data-label="Ações" className="p-5 text-right">
                                                 <button
                                                     onClick={() => handleDeleteUser(user.id)}
                                                     className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
@@ -308,7 +296,7 @@ const Users: React.FC = () => {
             {/* Create User Modal */}
             {showModal && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white dark:bg-neutral-900 rounded-c4 p-8 max-w-lg w-full shadow-2xl animate-in zoom-in duration-300 border border-slate-200 dark:border-neutral-800">
+                    <div className="bg-white dark:bg-neutral-900 rounded-c4 p-5 sm:p-8 max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-2xl animate-in zoom-in duration-300 border border-slate-200 dark:border-neutral-800">
                         <div className="flex items-center gap-3 mb-6">
                             <div className="bg-brand-coral/10 p-3 rounded-c4 text-brand-coral">
                                 <Shield className="w-6 h-6" />

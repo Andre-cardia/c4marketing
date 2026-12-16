@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Loader2, MessageSquare, Plus, Send, Trash2, User } from 'lucide-react';
@@ -250,21 +251,16 @@ export default function TrafficAgentChat() {
     }
 
     return (
-        <div className="text-slate-100">
-            <div className="mb-5">
-                <h1 className="text-2xl font-semibold text-white">Agente Especialista em Gestao de Trafego</h1>
-                <p className="text-sm text-slate-400 mt-1">
-                    Chat dedicado para diagnostico de questionario e construcao de estrategias de Google Ads e Meta Ads.
-                </p>
-            </div>
+        <div>
+            <PageHeading section="Inteligência artificial" title="Agente de tráfego" />
 
-            <div className="h-[calc(100vh-250px)] min-h-[560px] border border-neutral-800 rounded-2xl bg-black/60 overflow-hidden">
+            <div className="c4-panel c4-conversation">
                 <div className="h-full flex">
-                    <aside className="hidden md:flex w-72 border-r border-neutral-800 flex-col bg-neutral-950/70">
-                        <div className="p-4 border-b border-neutral-800">
+                    <aside className="hidden md:flex w-72 border-r border-slate-200 dark:border-neutral-800 flex-col bg-slate-50 dark:bg-neutral-950/70">
+                        <div className="p-4 border-b border-slate-200 dark:border-neutral-800">
                             <button
                                 onClick={() => createNewTrafficSession()}
-                                className="w-full flex items-center justify-center gap-2 bg-brand-coral hover:bg-brand-coral/90 text-white px-4 py-2.5 rounded-lg font-medium text-sm transition-colors"
+                                className="c4-primary w-full"
                             >
                                 <Plus className="w-4 h-4" />
                                 Nova Conversa
@@ -283,8 +279,8 @@ export default function TrafficAgentChat() {
                                     <div
                                         key={session.id}
                                         className={`w-full text-left px-3 py-3 rounded-lg text-sm transition-colors ${session.id === currentSessionId
-                                            ? 'bg-neutral-800 text-white'
-                                            : 'text-slate-400 hover:text-white hover:bg-neutral-900'
+                                            ? 'bg-slate-200 dark:bg-neutral-800'
+                                            : 'text-slate-600 dark:text-neutral-400 hover:bg-slate-100 dark:hover:bg-neutral-900'
                                             }`}
                                     >
                                         <div className="flex items-center gap-2">
@@ -323,15 +319,15 @@ export default function TrafficAgentChat() {
                         </div>
                     </aside>
 
-                    <main className="flex-1 flex flex-col min-w-0">
-                        <div className="h-16 border-b border-neutral-800 px-5 flex items-center justify-between">
+                    <section aria-label="Conversa" className="flex-1 flex flex-col min-w-0">
+                        <div className="h-16 border-b border-slate-200 dark:border-neutral-800 px-5 flex items-center justify-between">
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className="p-2 rounded-lg bg-brand-coral/15 text-brand-coral">
                                     <Bot className="w-4 h-4" />
                                 </div>
                                 <div className="min-w-0">
-                                    <p className="text-sm font-semibold text-white truncate">
-                                        {currentSession ? formatTrafficSessionTitle(currentSession) : 'Agente de Gestao de Trafego'}
+                                    <p className="text-sm font-semibold truncate">
+                                        {currentSession ? formatTrafficSessionTitle(currentSession) : 'Agente de tráfego'}
                                     </p>
                                     <p className="text-[11px] uppercase tracking-wider text-slate-500">
                                         Google Ads + Meta Ads
@@ -340,7 +336,7 @@ export default function TrafficAgentChat() {
                             </div>
                             <button
                                 onClick={() => createNewTrafficSession()}
-                                className="md:hidden text-xs text-slate-300 border border-neutral-700 px-2 py-1 rounded"
+                                className="md:hidden text-xs text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-neutral-700 px-2 py-1 rounded"
                             >
                                 Nova
                             </button>
@@ -351,9 +347,9 @@ export default function TrafficAgentChat() {
                                 <div className="max-w-4xl">
                                     <div className="inline-flex items-center gap-2 text-[11px] uppercase tracking-wider text-slate-500 mb-2">
                                         <Bot className="w-3 h-3" />
-                                        Agente de Gestao de Trafego
+                                        Agente de tráfego
                                     </div>
-                                    <div className="bg-neutral-800/70 border border-neutral-700 rounded-xl p-4 text-sm text-slate-200 whitespace-pre-wrap">
+                                    <div className="bg-slate-100 dark:bg-neutral-800/70 border border-slate-200 dark:border-neutral-700 rounded-xl p-4 text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
                                         {WELCOME_MESSAGE}
                                     </div>
                                 </div>
@@ -370,7 +366,7 @@ export default function TrafficAgentChat() {
                                     <div
                                         className={`max-w-[90%] rounded-2xl p-4 text-sm leading-relaxed ${msg.role === 'user'
                                             ? 'bg-brand-coral text-white rounded-br-md'
-                                            : 'bg-neutral-800/70 border border-neutral-700 text-slate-100 rounded-bl-md custom-thesys-wrapper'
+                                            : 'bg-slate-100 dark:bg-neutral-800/70 border border-slate-200 dark:border-neutral-700 text-slate-900 dark:text-slate-100 rounded-bl-md custom-thesys-wrapper'
                                             }`}
                                     >
                                         {msg.role === 'user' ? (
@@ -397,7 +393,7 @@ export default function TrafficAgentChat() {
                                     <div className="w-8 h-8 rounded-full bg-brand-coral/20 flex items-center justify-center shrink-0">
                                         <Bot className="w-4 h-4 text-brand-coral" />
                                     </div>
-                                    <div className="bg-neutral-800 border border-neutral-700 rounded-xl p-3">
+                                    <div className="bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-xl p-3">
                                         <Loader2 className="w-4 h-4 animate-spin text-brand-coral" />
                                     </div>
                                 </div>
@@ -406,13 +402,13 @@ export default function TrafficAgentChat() {
                             <div ref={messagesEndRef} />
                         </div>
 
-                        <form onSubmit={handleSend} className="border-t border-neutral-800 p-4">
+                        <form onSubmit={handleSend} className="border-t border-slate-200 dark:border-neutral-800 p-4">
                             <div className="relative">
                                 <input
                                     value={input}
                                     onChange={(event) => setInput(event.target.value)}
                                     placeholder="Ex: monte a estrategia inicial da Amplexo com base no questionario de trafego..."
-                                    className="w-full bg-neutral-950 border border-neutral-700 text-slate-100 placeholder-slate-500 rounded-xl py-3 pl-4 pr-12 text-sm focus:outline-none focus:border-brand-coral/60"
+                                    className="w-full bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-slate-900 dark:text-slate-100 placeholder-slate-500 rounded-xl py-3 pl-4 pr-12 text-sm focus:outline-none focus:border-brand-coral/60"
                                 />
                                 <button
                                     type="submit"
@@ -423,7 +419,7 @@ export default function TrafficAgentChat() {
                                 </button>
                             </div>
                         </form>
-                    </main>
+                    </section>
                 </div>
             </div>
         </div>

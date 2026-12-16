@@ -1,3 +1,4 @@
+import PageHeading from '../components/PageHeading';
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -277,31 +278,16 @@ const Projects: React.FC = () => {
 
     return (
         <div className="space-y-8">
-            <div className="flex flex-col md:flex-row justify-between items-end md:items-center mb-8 gap-4">
-                <div>
-                    <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Projetos Ativos</h2>
-                    <p className="text-slate-500 dark:text-slate-400 text-sm">Gerencie os serviços contratados pelos seus clientes.</p>
-                </div>
-                <div className="flex gap-4">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                        <input
-                            type="text"
-                            placeholder="Buscar projeto, alias ou responsável..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="pl-10 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm focus:border-brand-coral outline-none transition-all w-64 text-slate-600 dark:text-slate-300 placeholder:text-slate-400"
-                        />
-                    </div>
-                    <button
-                        onClick={() => setShowCreateModal(true)}
-                        className="bg-transparent border-2 border-brand-coral text-brand-coral hover:bg-brand-coral hover:text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition-all shadow-lg shadow-brand-coral/10"
-                    >
-                        <Plus size={20} />
-                        <span className="hidden sm:inline">Novo Projeto</span>
-                    </button>
-                </div>
-            </div>
+            <PageHeading section="Operação" title="Projetos" description="Serviços e tarefas dos projetos ativos.">
+                <label className="c4-search">
+                    <Search size={17} />
+                    <input type="search" aria-label="Buscar empresa ou responsável" placeholder="Buscar empresa ou responsável"
+                        value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                </label>
+                <button className="c4-primary" onClick={() => setShowCreateModal(true)}>
+                    <Plus size={17} />Novo Projeto
+                </button>
+            </PageHeading>
 
             {kanbanUnavailable && (
                 <div role="status" className="flex items-center justify-between gap-3 p-4 text-sm">
@@ -325,35 +311,32 @@ const Projects: React.FC = () => {
             ) : (
                 <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
+                        <table className="c4-records w-full text-left border-collapse">
                             <thead>
                                 <tr className="bg-slate-50 dark:bg-neutral-950/50 border-b border-slate-100 dark:border-neutral-800 text-xs text-slate-400 uppercase tracking-wider">
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSort('company_name')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSort('company_name')}>
                                             Empresa
                                             {getSortIcon('company_name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
-                                        className="p-5 font-bold hidden md:table-cell cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors group"
-                                        onClick={() => handleSort('responsible_name')}
+                                        className="p-5 font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors group"
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSort('responsible_name')}>
                                             Responsável
                                             {getSortIcon('responsible_name')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th
                                         className="p-5 font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors group"
-                                        onClick={() => handleSort('created_at')}
                                     >
-                                        <div className="flex items-center gap-2">
+                                        <button className="flex items-center gap-2" onClick={() => handleSort('created_at')}>
                                             Início
                                             {getSortIcon('created_at')}
-                                        </div>
+                                        </button>
                                     </th>
                                     <th className="p-5 font-bold">Serviços Contratados</th>
                                     <th className="p-5 font-bold text-center">Ações</th>
@@ -363,41 +346,41 @@ const Projects: React.FC = () => {
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-sm text-slate-600 dark:text-slate-300">
                                 {sortedProjects.map((project) => (
                                     <tr key={project.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                                        <td className="p-5">
-                                            <div
-                                                className="font-bold text-slate-800 dark:text-white cursor-pointer hover:text-brand-coral transition-colors"
+                                        <td data-label="Empresa" className="p-5">
+                                            <button
+                                                className="text-left font-bold text-slate-800 dark:text-white cursor-pointer hover:text-brand-coral transition-colors"
                                                 onClick={() => setSelectedProjectForKanban(project)}
                                             >
                                                 {project.company_display_name}
-                                            </div>
+                                            </button>
                                             <div className="mt-2">
                                                 <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
-                                                    Apelido (alias)
+                                                    Apelido
                                                 </label>
                                                 <input
                                                     type="text"
                                                     value={project.company_alias || ''}
                                                     onChange={(e) => handleAliasInputChange(project.id, e.target.value)}
                                                     onBlur={(e) => handleAliasBlur(project.id, project.company_name, e.target.value)}
-                                                    placeholder="Digite um apelido para exibição"
+                                                    aria-label={`Apelido de ${project.company_name}`}
+                                                    placeholder="Apelido do projeto"
                                                     className="w-full max-w-sm px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-neutral-900 text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:border-brand-coral outline-none transition-colors"
                                                 />
                                             </div>
-                                            <div className="md:hidden text-xs text-slate-400">{project.responsible_name}</div>
                                         </td>
-                                        <td className="p-5 hidden md:table-cell">
+                                        <td data-label="Responsável" className="p-5">
                                             <div className="flex items-center gap-2">
                                                 <User className="w-4 h-4 text-slate-300" />
                                                 {project.responsible_name}
                                             </div>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Início" className="p-5">
                                             <div className="flex items-center gap-2">
                                                 <Calendar className="w-4 h-4 text-slate-300" />
                                                 {new Date(project.created_at).toLocaleDateString('pt-BR')}
                                             </div>
                                         </td>
-                                        <td className="p-5">
+                                        <td data-label="Serviços" className="p-5">
                                             <div className="flex flex-wrap gap-2">
                                                 {project.services && project.services.length > 0 ? (
                                                     project.services.map((service: any, index: number) => {
@@ -419,17 +402,17 @@ const Projects: React.FC = () => {
                                                                 title={getServiceLabel(serviceId)}
                                                             >
                                                                 {getServiceIcon(serviceId)}
-                                                                <span className="hidden lg:inline">{getServiceLabel(serviceId)}</span>
+                                                                <span>{getServiceLabel(serviceId)}</span>
                                                                 <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-brand-coral" />
                                                             </button>
                                                         );
                                                     })
                                                 ) : (
-                                                    <span className="text-slate-400 italic text-xs">Nenhum serviço</span>
+                                                    <span className="text-slate-500 italic text-xs">Nenhum serviço</span>
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="p-5 text-center">
+                                        <td data-label="Ações" className="p-5 text-center">
                                             <div className="flex items-center justify-center gap-2">
                                                 <button
                                                     onClick={() => setCredentialProject(project)}
@@ -454,13 +437,13 @@ const Projects: React.FC = () => {
                                                 </button>
                                             </div>
                                         </td>
-                                        <td className="p-5 text-center">
+                                        <td data-label="Tarefas" className="p-5 text-center">
                                             <button
                                                 onClick={() => setSelectedProjectForKanban(project)}
-                                                className="inline-flex items-center gap-2 px-4 py-2 bg-brand-coral/10 hover:bg-brand-coral hover:text-white text-brand-coral rounded-lg transition-all font-bold text-xs"
+                                                className="inline-flex items-center gap-2 px-4 py-2 bg-brand-coral/10 hover:bg-brand-coral/20 text-brand-coral rounded-lg transition-all font-bold text-xs"
                                             >
                                                 <LayoutDashboard size={16} />
-                                                <span className="hidden xl:inline">Ver Tarefas</span>
+                                                <span>Ver tarefas</span>
                                             </button>
                                         </td>
                                     </tr>
