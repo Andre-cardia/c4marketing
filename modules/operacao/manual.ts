@@ -12,13 +12,15 @@ export interface ManualProject {
     version: number;
 }
 interface ProjectChoices {
+    owner_conflicts?: number[];
     organizations: { id: string; name: string }[];
     owners: { id: string; name: string; email: string }[];
 }
 
 export async function projectChoices(): Promise<ProjectChoices> {
     const {data, error} = await supabase.rpc('project_choices');
-    if (error || !Array.isArray(data?.organizations) || !Array.isArray(data?.owners)) {
+    if (error || !Array.isArray(data?.organizations) || !Array.isArray(data?.owners)
+        || (data.owner_conflicts !== undefined && !Array.isArray(data.owner_conflicts))) {
         throw new Error('Não foi possível consultar clientes e responsáveis.');
     }
     return data;

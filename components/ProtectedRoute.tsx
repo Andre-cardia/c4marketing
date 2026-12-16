@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { accessPath } from '../lib/accessReturn';
 import { useUserRole } from '../lib/UserRoleContext';
-import { canAccess, homeFor, withClientReturn, type ProtectedPath } from '../lib/navigation';
+import { canAccess, homeFor, type ProtectedPath } from '../lib/navigation';
 
 interface ProtectedRouteProps {
     children: React.ReactNode;
@@ -17,7 +18,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, path }) => {
         return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400">Carregando...</div>;
     }
 
-    if (!userRole) return <Navigate to={withClientReturn('/', pathname+search)} replace />;
+    if (!userRole) return <Navigate to={accessPath('/', pathname+search)} replace />;
 
     if (!canAccess(userRole, path)) {
         return <Navigate to={homeFor(userRole)} replace state={{ accessDenied: true }} />;

@@ -1,3 +1,4 @@
+import { AccessHelp, accessPanel, accessPrimary, accessSecondary } from '../../components/AccessHelp';
 import { DeliverySummary } from './components/DeliverySummary';
 import { loadPortal, serviceLabel, type ProjectSummary } from '../../modules/operacao/public';
 import { canAccess } from '../../lib/navigation';
@@ -6,7 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useUserRole } from '../../lib/UserRoleContext';
 import { useTheme } from '../../lib/ThemeContext';
-import { LogOut, LayoutDashboard, RefreshCw, AlertCircle, Eye, Menu, X, Sun, Moon } from 'lucide-react';
+import { LogOut, LayoutDashboard, RefreshCw, Eye, Menu, X, Sun, Moon } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { TrafficProjectView } from './components/TrafficProjectView';
 import { LandingPageProjectView } from './components/LandingPageProjectView';
@@ -75,27 +76,32 @@ const ClientDashboard: React.FC = () => {
 
     const { projects: allProjects, incomplete } = result;
     if (allProjects.length === 0) {
-        return (
-            <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 flex flex-col items-center justify-center text-neutral-900 dark:text-white p-6 transition-colors duration-300">
-                <div className="w-20 h-20 bg-white dark:bg-neutral-900 rounded-full flex items-center justify-center mb-6 shadow-2xl border border-neutral-200 dark:border-neutral-800">
-                    <AlertCircle className="w-10 h-10 text-brand-coral" />
+        const hasDocuments = !isPreviewMode && documents.contracts.length > 0;
+        const checking = !isPreviewMode && (documents.pending || documents.unavailable);
+        return <main className="min-h-screen grid place-items-center bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-white px-4 py-8">
+            <section className={accessPanel}>
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                    <LayoutDashboard size={18} aria-hidden="true" />{isPreviewMode ? 'Prévia do portal' : 'Portal do cliente'}
                 </div>
-                <h1 className="text-3xl font-extrabold mb-3 text-neutral-900 dark:text-white font-montserrat">{incomplete ? 'Entregas indisponíveis' : 'Projeto não localizado'}</h1>
-                {incomplete ? (
-                    <div className="text-center mb-6" role="alert">
-                        <p className="mb-4">Não foi possível consultar suas entregas agora.</p>
-                        <button className="c4-secondary" onClick={retry}>Tentar novamente</button>
-                    </div>
-                ) : <p className="text-center max-w-md mb-8">Nenhuma entrega vinculada a {isPreviewMode ? 'este contrato' : email}.</p>}
+                <h1 className="text-3xl font-bold">{incomplete ? 'Entregas indisponíveis'
+                    : hasDocuments ? 'Seus contratos' : 'Nenhuma entrega disponível'}</h1>
+                {incomplete ? <div className="space-y-3" role="alert">
+                    <p>Não foi possível consultar suas entregas agora.</p>
+                    <button className={accessPrimary} onClick={retry}>Tentar novamente</button>
+                </div> : isPreviewMode ? <p>Este contrato não tem entregas disponíveis na prévia. Confira os itens e a titularidade em Projetos.</p>
+                    : <p className="break-words">Não há entregas visíveis para <strong>{email}</strong>.
+                        {hasDocuments ? ' Você pode consultar seus documentos abaixo.'
+                            : checking ? '' : ' Confira se entrou com o e-mail usado no contrato. Se estiver correto, peça à equipe C4 para verificar o vínculo.'}</p>}
                 {!isPreviewMode && <ClientContracts {...documents} />}
-                <button
-                    onClick={() => isPreviewMode ? navigate('/contracts',{replace:true}) : handleLogout()}
-                    className="px-8 py-3 bg-white hover:bg-neutral-50 dark:bg-neutral-900 dark:hover:bg-neutral-800 rounded-xl transition-all border border-neutral-200 dark:border-neutral-700 font-medium shadow-lg hover:-translate-y-0.5 text-neutral-700 dark:text-white"
-                >
-                    {isPreviewMode ? 'Voltar para Contratos' : 'Encerrar Sessão'}
-                </button>
-            </div>
-        );
+                {!isPreviewMode && !incomplete && !documents.pending && <AccessHelp portal={!hasDocuments && !documents.unavailable} />}
+                <div className="flex flex-wrap gap-3 border-t pt-4 dark:border-neutral-700">
+                    {!incomplete && <button className={accessSecondary} onClick={retry}>Atualizar entregas</button>}
+                    <button className="underline font-semibold min-h-11" onClick={() => isPreviewMode ? navigate('/contracts',{replace:true}) : handleLogout()}>
+                        {isPreviewMode ? 'Voltar para Contratos' : 'Encerrar Sessão'}
+                    </button>
+                </div>
+            </section>
+        </main>;
     }
 
     const firstProject = allProjects[0];

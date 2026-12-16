@@ -120,6 +120,9 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
     const [proposalError, setProposalError] = useState(false);
     const onlyPending = params.get('pending') === '1';
     const year = params.get('year') || '';
+    const rawMonth = params.get('month') || '';
+    const month = params.get('from') === 'finance' && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth)
+        && rawMonth.slice(0, 4) === year ? rawMonth : '';
     const pendingYear = onlyPending && params.get('from') === 'finance' && /^\d{4}$/.test(year) ? year : '';
     const onlyDates = !onlyPending && params.get('dates') === '1';
     const searchTerm = params.get('q') || '';
@@ -134,6 +137,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         setParams(next, { replace: true });
     };
     const returnPeriod = new URLSearchParams({ year: params.get('year') || '', compare: params.get('compare') || '' });
+    if (month) returnPeriod.set('month', month);
     const navigate = useNavigate();
     const { userRole } = useUserRole();
     const canCreate = canAccess(userRole, '/proposals/new');

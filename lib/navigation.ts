@@ -57,13 +57,3 @@ export function canAccess(role: UserRole | null, path: ProtectedPath): boolean {
 export function homeFor(role: UserRole): ProtectedPath {
     return home[role];
 }
-
-// Só a rota interna do portal e um UUID podem sobreviver à autenticação.
-export function clientDeliveryPath(value: string | null): string | null {
-    return value && /^\/client\?delivery=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) ? value : null;
-}
-
-export function withClientReturn(path:string, target:string | null) {
-    const delivery=clientDeliveryPath(target);
-    return delivery ? path+'?returnTo='+encodeURIComponent(delivery) : path;
-}

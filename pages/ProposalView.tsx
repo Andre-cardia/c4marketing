@@ -1,3 +1,4 @@
+import { DocumentAccess } from '../components/AccessHelp';
 import { businessDate, COMMERCIAL_EMAIL, type CommercialConditions } from '../lib/commercialConditions';
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -113,10 +114,7 @@ const ProposalView: React.FC = () => {
     </main>;
 
     if (alreadyAccepted && !proposal.id) {
-        return <main className="min-h-screen grid place-content-center gap-4 px-6 text-center bg-white text-slate-900">
-            <h1 className="text-2xl font-bold">Proposta já aceita</h1>
-            <a className="underline" href="/">Entre na conta autorizada para consultar o contrato</a>
-        </main>;
+        return <DocumentAccess issue="accepted" retry={() => setAttempt(n => n + 1)} />;
     }
 
     if (!proposal || !documentTerms) {

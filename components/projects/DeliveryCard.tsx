@@ -129,6 +129,7 @@ function Editor({record,draftKey}: {record:Progress; draftKey:string}) {
                 setConfirmed(false); setCompared(false); setEditing(true);
             }}>Atualizar entrega</button>}
         </header>
+        <p>Responsável pelo contrato · <strong>{item.contract_owner_name || 'A definir pela gestão'}</strong></p>
         {item.description && <p className="whitespace-pre-wrap">{item.description}</p>}
         {editing ? <form onSubmit={submit}>
             {dirty && <p role="status" className="mb-3 text-sm">{stored
@@ -140,7 +141,7 @@ function Editor({record,draftKey}: {record:Progress; draftKey:string}) {
                 <p>Seu rascunho foi mantido abaixo. Confira as diferenças antes de publicar.</p>
             </div>}
             <fieldset disabled={saving}>
-                <label>Responsável<select aria-label="Responsável" required value={person?.id || ''} onChange={e => setOwner(e.target.value)}>
+                <label>Responsável pela próxima ação<select aria-label="Responsável" aria-description="Pessoa encarregada da próxima ação publicada no portal" required value={person?.id || ''} onChange={e => setOwner(e.target.value)}>
                     <option value="">{owners ? 'Selecione um responsável' : 'Buscando equipe…'}</option>
                     {owners?.map(o => <option key={o.id} value={o.id}>{o.name} · {o.email}</option>)}
                 </select></label>
@@ -159,8 +160,8 @@ function Editor({record,draftKey}: {record:Progress; draftKey:string}) {
             </footer>
         </form> : <>
             <dl><div><dt>Situação</dt><dd>{item.version ? stages[item.stage] : 'Aguardando atualização'}</dd></div>
-                <div><dt>Responsável</dt><dd>{item.owner_name}</dd></div>
-                <div><dt>Próxima ação</dt><dd>{item.next_action || 'Definir responsável e publicar a primeira atualização.'}</dd></div>
+                <div><dt>Responsável pela próxima ação</dt><dd>{item.owner_id ? item.owner_name : 'A definir'}</dd></div>
+                <div><dt>Próxima ação</dt><dd>{item.next_action || 'Publicar a primeira atualização da entrega.'}</dd></div>
             </dl>
             {confirmed && <p role="status">Atualização confirmada.</p>}
             {item.changed_at && <p>Atualizado em {new Date(item.changed_at).toLocaleString('pt-BR')}</p>}

@@ -1,3 +1,4 @@
+import { DocumentAccess } from '../components/AccessHelp';
 import { formatContractAddress } from '../lib/contractAddress';
 import { SignedFiles } from '../components/proposals/ContractSigning';
 import React, { useEffect, useState } from 'react';
@@ -41,12 +42,15 @@ const ContractView: React.FC = () => {
     const [signedAddress, setSignedAddress] = useState('');
     const [signedId,setSignedId] = useState<number | null>(null);
     const [reviewed, setReviewed] = useState<ReviewedContract | null>(null);
-    const [loadError, setLoadError] = useState('');
+    const [issue, setIssue] = useState<React.ComponentProps<typeof DocumentAccess>['issue']>();
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
-        setLoadError('');
+        setIssue(undefined);
+        setProposal(null);
+        setSignedId(null);
         setSignedAddress('');
         setContacts([]);
         const load = async () => {
@@ -54,21 +58,30 @@ const ContractView: React.FC = () => {
                 let live: Proposal | null = null;
                 let acceptance = null;
                 if (id) {
-                    const { data, error } = await supabase.from('acceptances').select('*').eq('id', id).single();
-                    if (error || !data) throw new Error('Não foi possível acessar o contrato registrado.');
+                    const { data, error, status } = await supabase.from('acceptances').select('*').eq('id', id).single();
+                    if (cancelled) return;
+                    if (status === 401 || status === 403 || error?.code === '42501') return setIssue('restricted');
+                    if (error && error.code !== 'PGRST116') throw error;
+                    if (!data) return setIssue('restricted');
                     acceptance = data;
                 } else if (slug) {
-                    const { data, error } = await supabase.rpc('get_proposal_by_slug', { p_slug: slug });
-                    if (error || !data) throw new Error('Proposta não encontrada.');
+                    const { data, error, status } = await supabase.rpc('get_proposal_by_slug', { p_slug: slug });
+                    if (cancelled) return;
+                    if (status === 401 || status === 403 || error?.code === '42501') return setIssue('restricted');
+                    if (error) throw error;
+                    if (!data) return setIssue('missing');
                     live = data;
                     if (data.status === 'accepted') {
-                        if (!data.id) throw new Error('Proposta já aceita. Acesse a conta autorizada para consultar o contrato.');
+                        if (!data.id) return setIssue('accepted');
                         const { data: { session } } = await supabase.auth.getSession();
-                        if (!session) throw new Error('Proposta já aceita. Acesse a área do cliente para baixar o contrato ou solicite uma cópia à C4.');
+                        if (cancelled) return;
+                        if (!session) return setIssue('accepted');
                         const { data: row, error: archiveError } = await supabase.from('acceptances')
                             .select('id,proposal_id,company_name,name,cnpj,timestamp,contract_snapshot')
                             .eq('proposal_id', data.id).order('timestamp', { ascending: false }).limit(1).maybeSingle();
-                        if (archiveError || !row) throw new Error('Proposta já aceita. Solicite a cópia do contrato à C4 Marketing ou acesse sua conta autorizada.');
+                        if (cancelled) return;
+                        if (archiveError) throw archiveError;
+                        if (!row) return setIssue('accepted');
                         acceptance = row;
                     }
                 }
@@ -107,15 +120,15 @@ const ContractView: React.FC = () => {
                     cnpj: acceptance.cnpj || data.cnpj,
                     accepted_at: acceptance.timestamp,
                 } : data);
-            } catch (err) {
-                if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar o contrato. Atualize a página.');
+            } catch {
+                if (!cancelled) setIssue('offline');
             } finally {
                 if (!cancelled) setLoading(false);
             }
         };
         load();
         return () => { cancelled = true; };
-    }, [slug, id]);
+    }, [slug, id, attempt]);
 
     const handlePrint = () => {
         window.print();
@@ -161,8 +174,7 @@ const ContractView: React.FC = () => {
     };
 
     if (loading) return <div className="p-8 text-center">Carregando contrato...</div>;
-    if (loadError) return <p role="status" className="p-8 text-center">{loadError}</p>;
-    if (!proposal) return <div className="p-8 text-center">Proposta não encontrada.</div>;
+    if (issue || !proposal) return <DocumentAccess issue={issue ?? 'missing'} retry={() => setAttempt(n => n + 1)} />;
 
     const contractor = reviewed?.company ?? company;
     const negotiated = negotiatedServices(proposal.services);

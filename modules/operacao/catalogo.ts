@@ -32,6 +32,7 @@ export interface Progress {
     company_alias: string | null;
     name: string;
     description: string | null;
+    contract_owner_name: string | null;
     owner_name: string;
     owner_id: string | null;
     stage: keyof typeof stages;

@@ -1,166 +1,125 @@
-import {withClientReturn} from '../lib/navigation';
-
-import React, { useState, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { withFormReturn } from '../modules/externalForms/public';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { accessPath } from '../lib/accessReturn';
+import { recoveryLink } from '../lib/recoveryLink';
 import { AccessLayout, PasswordField } from '../components/AccessLayout';
 
-const SetPassword: React.FC = () => {
+type Identity = { id: string; email: string };
+
+async function validateLink(link: ReturnType<typeof recoveryLink>): Promise<Identity | null> {
+    const { query, hash, type } = link;
+    if (link.error || !link.callback || (type && type !== 'recovery' && type !== 'invite')) return null;
+    const access = hash.get('access_token');
+    const refresh = hash.get('refresh_token');
+    const code = query.get('code');
+    const token = query.get('token_hash');
+    const result = token && (type === 'recovery' || type === 'invite')
+        ? await supabase.auth.verifyOtp({ type, token_hash: token })
+        : code ? await supabase.auth.exchangeCodeForSession(code)
+        : access && refresh ? await supabase.auth.setSession({access_token: access, refresh_token: refresh})
+        : null;
+    // Um link ausente ou recusado nunca aproveita a conta aberta na aba.
+    if (!result || result.error || !result.data.session?.user.id) return null;
+    const expected = result.data.session.user.id;
+    const {data: {user}, error} = await supabase.auth.getUser();
+    if (error || !user?.email || user.id !== expected) return null;
+    return {id: user.id, email: user.email};
+}
+
+export default function SetPassword() {
+    const location = useLocation();
+    return <RecoveryForm key={location.key} />;
+}
+
+function RecoveryForm() {
     const navigate = useNavigate();
-    const [params] = useSearchParams();
-    const loginPath = withClientReturn(withFormReturn('/', params.get('returnTo')),params.get('returnTo'));
+    const [link] = useState(() => recoveryLink(window.location));
+    const destination = link.query.get('returnTo');
+    const login = accessPath('/', destination);
+    const [identity, setIdentity] = useState<Identity | null>();
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
-    const [checkingRecovery, setCheckingRecovery] = useState(true);
-    const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const [email, setEmail] = useState<string | null>(null);
-    const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState(false);
+    const validation = useRef<Promise<Identity | null> | null>(null);
 
     useEffect(() => {
-        let isMounted = true;
-        const checkUser = async () => {
-            const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-            const hasRecoveryInHash =
-                window.location.hash.includes('type=recovery') ||
-                hashParams.has('access_token') ||
-                hashParams.has('refresh_token');
-            const searchParams = new URLSearchParams(window.location.search);
-            const hasRecoveryInQuery =
-                searchParams.get('type') === 'recovery' ||
-                searchParams.has('token_hash') ||
-                searchParams.has('code');
-            const isRecoveryFlow = hasRecoveryInHash || hasRecoveryInQuery;
-
-            if (isRecoveryFlow) {
-                const code = searchParams.get('code');
-                const tokenHash = searchParams.get('token_hash');
-                const recoveryType = searchParams.get('type');
-                const accessToken = hashParams.get('access_token');
-                const refreshToken = hashParams.get('refresh_token');
-
-                // Legacy hash flow from recovery emails.
-                if (accessToken && refreshToken) {
-                    await supabase.auth.setSession({
-                        access_token: accessToken,
-                        refresh_token: refreshToken,
-                    });
-                }
-
-                // PKCE flow recovery links can arrive with ?code=...
-                if (code) {
-                    await supabase.auth.exchangeCodeForSession(code);
-                }
-
-                // Some recovery links arrive with token_hash/type in query.
-                if (tokenHash && recoveryType === 'recovery') {
-                    await supabase.auth.verifyOtp({
-                        type: 'recovery',
-                        token_hash: tokenHash,
-                    });
-                }
-            }
-
-            const resolveUserFromSession = async () => {
-                for (let attempt = 0; attempt < 5; attempt++) {
-                    const { data: { user } } = await supabase.auth.getUser();
-                    if (user) return user;
-                    await new Promise((resolve) => setTimeout(resolve, 250));
-                }
-                return null;
-            };
-
-            const user = await resolveUserFromSession();
-            if (user && user.email) {
-                if (isMounted) setEmail(user.email);
-            } else {
-                // Recovery links can take a moment to hydrate the auth session in SPA.
-                if (isRecoveryFlow) {
-                    const { data: { session } } = await supabase.auth.getSession();
-                    if (session?.user?.email) {
-                        if (isMounted) {
-                            setEmail(session.user.email);
-                            setCheckingRecovery(false);
-                        }
-                        return;
-                    }
-                    if (isMounted) {
-                        setMessage({
-                            type: 'error',
-                            text: 'Link de recuperação inválido ou expirado. Solicite um novo e-mail de recuperação.',
-                        });
-                    }
-                    if (isMounted) setCheckingRecovery(false);
-                    return;
-                }
-
-                // Non-recovery navigation should return to login.
-                navigate(loginPath, { replace: true });
-                if (isMounted) setCheckingRecovery(false);
-                return;
-            }
-            if (isMounted) setCheckingRecovery(false);
-        };
-        checkUser();
-
-        return () => {
-            isMounted = false;
-        };
-    }, [navigate, loginPath]);
-
-    const handleUpdatePassword = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setMessage(null);
-
-        if (password !== confirmPassword) {
-            setMessage({ type: 'error', text: 'As senhas não conferem.' });
-            return;
+        let active = true;
+        // Manter só o destino e o sinal de recuperação. Recarregar não deve
+        // reaproveitar a sessão de outra conta nem tentar trocar o mesmo código.
+        if (link.hasCredentials || link.error) {
+            const clean = new URL(accessPath('/recover-password', destination), window.location.origin);
+            clean.searchParams.set('type', 'recovery');
+            window.history.replaceState(window.history.state, '', clean.pathname + clean.search);
         }
+        validation.current ??= validateLink(link).catch(() => null);
+        void validation.current.then(user => {
+            if (active) setIdentity(user);
+        });
+        return () => { active = false; };
+    }, [link, destination]);
 
-        if (password.length < 6) {
-            setMessage({ type: 'error', text: 'A senha deve ter pelo menos 6 caracteres.' });
-            return;
-        }
+    useEffect(() => {
+        if (!saved) return;
+        const timer = window.setTimeout(() => navigate(login, { replace: true }), 1400);
+        return () => window.clearTimeout(timer);
+    }, [saved, login, navigate]);
 
+    const save = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!identity || loading || saved) return;
+        if (password !== confirmPassword) return setError('As senhas não conferem.');
+        if (password.length < 6) return setError('A senha deve ter pelo menos 6 caracteres.');
+        setError('');
         setLoading(true);
         try {
-            const { error } = await supabase.auth.updateUser({ password: password });
-            if (error) throw error;
-
-            setMessage({ type: 'success', text: 'Senha definida com sucesso! Redirecionando...' });
-
-            setTimeout(() => {
-                navigate(loginPath, { replace: true });
-            }, 2000);
-        } catch (error: any) {
-            console.error('Error updating password:', error);
-            setMessage({ type: 'error', text: `Erro: ${error.message}` });
+            const {data: {user}, error: invalid} = await supabase.auth.getUser();
+            if (invalid || user?.id !== identity.id) return setIdentity(null);
+            const {error: failed} = await supabase.auth.updateUser({password});
+            if (failed?.status === 401 || failed?.status === 403) return setIdentity(null);
+            if (failed) {
+                setError(failed.code === 'same_password' ? 'Escolha uma senha diferente da atual.'
+                    : 'Não foi possível salvar a senha. Verifique os campos e tente novamente.');
+                return;
+            }
+            setSaved(true);
+        } catch {
+            setError('Não foi possível confirmar a alteração. Confira sua conexão e tente novamente.');
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <AccessLayout title="Recuperação de Senha">
-            {checkingRecovery ? <p>Validando link de recuperação...</p> : <>
-                <p>Defina uma nova senha para {email || 'sua conta'}.</p>
-                {message && <p role={message.type === 'success' ? 'status' : 'alert'}>{message.text}</p>}
-                <form onSubmit={handleUpdatePassword}>
-                    <PasswordField label="Nova senha" value={password} minLength={6} visible={showPassword}
-                        autoComplete="new-password" placeholder="Mínimo de 6 caracteres"
-                        onChange={e => setPassword(e.target.value)} toggle={() => setShowPassword(!showPassword)} />
-                    <PasswordField label="Confirmar senha" value={confirmPassword} minLength={6} visible={showPassword}
-                        autoComplete="new-password" placeholder="Repita a senha" onChange={e => setConfirmPassword(e.target.value)} />
-                    <button type="submit" disabled={loading} className="c4-primary">
-                        {loading ? <Loader2 className="animate-spin" /> : 'Salvar nova senha'}
-                    </button>
-                </form>
-                <div className="c4-access-links"><button onClick={() => navigate(loginPath, { replace: true })}>Voltar ao login</button></div>
-            </>}
-        </AccessLayout>
-    );
-};
-
-export default SetPassword;
+    return <AccessLayout title="Recuperação de Senha">
+        {identity === undefined ? <p role="status">Validando link de recuperação…</p>
+        : !identity ? <>
+            <p role="alert">Link de recuperação inválido ou expirado.</p>
+            <p>Solicite um novo link com o e-mail da sua conta e abra a mensagem mais recente.</p>
+            <button type="button" className="c4-primary w-full"
+                onClick={() => navigate(accessPath('/', destination, true), { replace: true })}>
+                Solicitar novo link
+            </button>
+            <div className="c4-access-links">
+                <button onClick={() => navigate(login, { replace: true })}>Voltar ao login</button>
+            </div>
+        </> : saved ? <p role="status">Senha atualizada. Redirecionando…</p> : <>
+            <p>Defina uma nova senha para {identity.email}.</p>
+            {error && <p role="alert">{error}</p>}
+            <form onSubmit={save}>
+                <PasswordField label="Nova senha" value={password} minLength={6} visible={showPassword}
+                    autoComplete="new-password" placeholder="Mínimo de 6 caracteres"
+                    onChange={e => setPassword(e.target.value)} toggle={() => setShowPassword(!showPassword)} />
+                <PasswordField label="Confirmar senha" value={confirmPassword} minLength={6} visible={showPassword}
+                    autoComplete="new-password" placeholder="Repita a senha" onChange={e => setConfirmPassword(e.target.value)} />
+                <button type="submit" disabled={loading} className="c4-primary">
+                    {loading ? <><Loader2 className="animate-spin" />Salvando…</> : 'Salvar nova senha'}
+                </button>
+            </form>
+            <div className="c4-access-links"><button disabled={loading} onClick={() => navigate(login, { replace: true })}>Cancelar</button></div>
+        </>}
+    </AccessLayout>;
+}

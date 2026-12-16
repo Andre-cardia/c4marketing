@@ -1,3 +1,4 @@
+import { recoveryLink } from './recoveryLink';
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -22,4 +23,8 @@ const url = supabaseUrl || 'https://placeholder.supabase.co';
 export const supabaseOrigin = new URL(url).origin;
 const key = supabaseAnonKey || 'placeholder';
 
-export const supabase = createClient(url, key);
+export const supabase = createClient(url, key, {
+    auth: {
+        detectSessionInUrl: typeof window === 'undefined' || !recoveryLink(window.location).callback,
+    },
+});

@@ -509,23 +509,28 @@ export function ContractSigning({ proposal, staff = false, close }: {
 export function useClientContracts(enabled: boolean) {
     const [contracts, setContracts] = useState<{ acceptance_id: number; proposal_id: number }[]>([]);
     const [unavailable, setUnavailable] = useState(false);
+    const [pending, setPending] = useState(enabled);
     const [revision, setRevision] = useState(0);
     useEffect(() => {
         if (!enabled) return;
         let active = true;
         setUnavailable(false);
+        setPending(true);
+        setContracts([]);
         supabase.functions.invoke('contract-signing', { body: { action: 'mine' } })
             .then(({ data, error }) => {
                 if (!active) return;
                 if (error || data?.error || !Array.isArray(data?.contracts)) setUnavailable(true);
                 else setContracts(data.contracts);
-            }).catch(() => { if (active) setUnavailable(true); });
+            }).catch(() => { if (active) setUnavailable(true); })
+            .finally(() => { if (active) setPending(false); });
         return () => { active = false; };
     }, [revision, enabled]);
-    return { contracts, unavailable, refresh: () => setRevision(value => value + 1) };
+    return { contracts, unavailable, pending: enabled && pending, refresh: () => setRevision(value => value + 1) };
 }
 
-export function ClientContracts({ contracts, unavailable, refresh }: ReturnType<typeof useClientContracts>) {
+export function ClientContracts({ contracts, unavailable, pending, refresh }: ReturnType<typeof useClientContracts>) {
+    if (pending) return <p role="status" className="p-3 text-sm">Consultando contratos…</p>;
     if (unavailable) return <p role="alert" className="p-3 text-sm">
         Contratos indisponíveis. <button className="underline" onClick={refresh}>
             Atualizar contratos

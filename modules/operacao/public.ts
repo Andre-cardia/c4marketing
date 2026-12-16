@@ -7,3 +7,4 @@ export { projectChoices, manualProjects, createManualProject, transferManualProj
 export { servicesList, serviceLabel, serviceRoute, deliveryProgress, publishProgress, stages, type Progress } from './catalogo';
 export { specializedProject, createWebsite, changeWebsite, listWebsites, saveStrategy, campaignBoard,
     campaignOwners, createCampaign, changeCampaign, saveTimelineStep, transitionStep, initializeTimeline } from './especializadas';
+export { reviewRepresentation, representationReasons, type Representation } from './representacao';

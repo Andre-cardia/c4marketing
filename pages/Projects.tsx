@@ -1,3 +1,4 @@
+import RepresentationCheck from '../components/projects/RepresentationCheck';
 import { serviceRoute, serviceLabel } from '../modules/operacao/public';
 import ManualProjectDialog from '../components/projects/ManualProjectDialog';
 import ProjectInvitation from '../components/projects/ProjectInvitation';
@@ -25,7 +26,7 @@ const Projects: React.FC = () => {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const [loadError, setLoadError] = useState(false);
-    const { userRole } = useUserRole();
+    const { userRole, profileId } = useUserRole();
     const [projects, setProjects] = useState<Project[]>([]);
     const [manual, setManual] = useState<ManualProject[]>([]);
     const [manualError, setManualError] = useState(false);
@@ -34,7 +35,12 @@ const Projects: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const source = searchParams.get('source');
     const origin = source === 'internal' || source === 'contract' ? source : '';
-    const pendingOnly = origin !== 'internal' && canCreate && searchParams.get('pending') === '1';
+    const pending = canCreate && origin !== 'internal' ? searchParams.get('pending') : null;
+    const byOwner = pending === 'owner' || pending === 'both';
+    const byPortal = pending === 'portal' || pending === 'both';
+    const pendingOnly = byOwner || byPortal || pending === 'review' || pending === '1';
+    const [ownersUnavailable, setOwnersUnavailable] = useState(false);
+    const [ownerConflicts, setOwnerConflicts] = useState<number[]>([]);
     const [owners, setOwners] = useState<{id: string; name: string; email: string}[]>([]);
     const searchTerm = searchParams.get('q') || '';
     const sort = searchParams.get('sort');
@@ -83,6 +89,8 @@ const Projects: React.FC = () => {
                 listProjects(), manualProjects(), canCreate ? projectChoices() : null,
             ]);
             if (request !== loadSequence.current) return;
+            setOwnersUnavailable(choices.status === 'rejected');
+            setOwnerConflicts(choices.status === 'fulfilled' ? choices.value?.owner_conflicts ?? [] : []);
             setOwners(choices.status === 'fulfilled' ? choices.value?.owners ?? [] : []);
             if (choices.status === 'rejected') setActionError('Não foi possível carregar os responsáveis da equipe.');
             setManualError(independent.status === 'rejected');
@@ -116,23 +124,46 @@ const Projects: React.FC = () => {
         updateQueue({ sort: key, dir: sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc', item: '' });
     };
 
-    const sortedProjects = useMemo(() => {
+    const ownerIds = useMemo(() => new Set(owners.map(o => o.id)), [owners]);
+    const { sortedProjects, counts } = useMemo(() => {
         const term = searchTerm.trim().toLocaleLowerCase('pt-BR');
         const queue = [...projects, ...manual.map(p => ({...p, company_display_name:p.company_name}))];
         const owner = (p: typeof queue[number]) => 'title' in p ? p.responsible_name : p.staff_name ?? '';
-        return queue.filter(p => p.archived === archived &&
+        const matching = queue.filter(p => p.archived === archived &&
             (!origin || (origin === 'internal') === ('title' in p)) &&
-            (!pendingOnly || (!('title' in p) && (!p.contact_id || !p.staff_name))) &&
             [p.company_display_name, p.company_name, p.responsible_name, 'staff_name' in p ? p.staff_name : '', 'title' in p ? p.title : 'Contrato #' + p.id]
-                .some(value => value?.toLocaleLowerCase('pt-BR').includes(term)))
-            .sort((a,b) => {
+                .some(value => value?.toLocaleLowerCase('pt-BR').includes(term)));
+        const counts = { owner: 0, portal: 0, review: 0 };
+        const sortedProjects = matching.filter(p => {
+            if ('title' in p) return !pendingOnly;
+            const owner = !p.staff_id;
+            const portal = !p.contact_id;
+            const review = !!p.staff_id && !ownersUnavailable && (!ownerIds.has(p.staff_id) || ownerConflicts.includes(p.id));
+            if (owner) counts.owner++;
+            if (portal) counts.portal++;
+            if (review) counts.review++;
+            // Conservar os favoritos antigos sem confundir a união com a interseção.
+            if (pending === '1') return owner || portal || review;
+            if (pending === 'review') return review;
+            return (!byOwner || owner) && (!byPortal || portal);
+        }).sort((a,b) => {
                 const key = sortConfig.key === 'company_name' ? 'company_display_name' : sortConfig.key;
                 const diff = key === 'created_at' ? Date.parse(a.created_at) - Date.parse(b.created_at)
                     : key === 'company_display_name' ? a[key].localeCompare(b[key], 'pt-BR')
                     : owner(a).localeCompare(owner(b), 'pt-BR');
                 return sortConfig.direction === 'asc' ? diff : -diff;
             });
-    }, [projects, manual, sortConfig, searchTerm, archived, pendingOnly, origin]);
+        return { sortedProjects, counts };
+    }, [projects, manual, sortConfig, searchTerm, archived, pendingOnly, pending, byOwner, byPortal,
+        origin, ownerIds, ownerConflicts, ownersUnavailable]);
+
+    const togglePending = (key: 'owner' | 'portal' | 'review') => {
+        const owner = key === 'owner' ? !byOwner : byOwner;
+        const portal = key === 'portal' ? !byPortal : byPortal;
+        const next = key === 'review' ? (pending === 'review' ? '' : 'review')
+            : owner && portal ? 'both' : owner ? 'owner' : portal ? 'portal' : '';
+        updateQueue({ pending: next, item: '' });
+    };
 
     const getSortIcon = (key: SortKey) => {
         if (sortConfig.key !== key) return <ArrowUpDown className="w-4 h-4 opacity-30" />;
@@ -155,6 +186,29 @@ const Projects: React.FC = () => {
     const projectLabel = (p: NonNullable<typeof confirming>) => 'title' in p
         ? p.title + ' · ' + p.company_display_name + ' · Projeto interno'
         : p.company_display_name + ' · Contrato #' + p.id;
+
+    const saveOwner = async (project: Project, owner: string) => {
+        if (!owner || saving) return;
+        const repair = project.staff_id === owner;
+        const label = projectLabel(project);
+        const prompt = repair
+            ? 'Conferir as fichas de ' + label + ' e corrigir as divergências usando ' + project.staff_name + '?'
+            : 'Atribuir ' + label + ' e suas entregas ao responsável escolhido?';
+        if (!window.confirm(prompt)) return;
+        setSaving(true);
+        setNotice('');
+        setActionError('');
+        try {
+            const update = await assignContractOwner(project, owner);
+            setProjects(rows => rows.map(row => row.id === project.id ? { ...row, ...update } : row));
+            setOwnerConflicts(ids => ids.filter(id => id !== project.id));
+            setNotice((repair ? 'Fichas conferidas · ' : 'Responsável atualizado · ') + label);
+        } catch (error) {
+            setActionError((error as Error).message);
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const handleArchive = async (project: NonNullable<typeof confirming>) => {
         if (saving) return;
@@ -251,10 +305,6 @@ const Projects: React.FC = () => {
                         <input type="search" aria-label="Buscar empresa ou responsável" placeholder="Empresa, contrato ou responsável"
                             value={searchTerm} onChange={e => updateQueue({ q: e.target.value, item: '' })} />
                     </label>
-                    {canCreate && origin !== 'internal' && <button type="button" className="c4-secondary aria-pressed:underline" aria-pressed={pendingOnly}
-                        onClick={() => updateQueue({ pending: pendingOnly ? '' : '1', item: '' })}>
-                        {pendingOnly ? 'Exibir todos' : 'Sem vínculo ou responsável'}
-                    </button>}
                     {[false, true].map(value => (
                         <button key={String(value)} aria-pressed={value === archived}
                             disabled={saving} className="c4-secondary" style={value === archived ? { boxShadow: 'inset 0 0 0 2px var(--ink)' } : undefined}
@@ -263,6 +313,34 @@ const Projects: React.FC = () => {
                         </button>
                     ))}
                 </div>
+                {canCreate && origin !== 'internal' && !loadError && (
+                    <section className="space-y-2 border-t pt-3 dark:border-neutral-700" aria-label="Pendências dos contratos">
+                        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar pendências">
+                            {([['owner', 'Sem responsável', byOwner], ['portal', 'Portal sem vínculo', byPortal],
+                                ['review', 'Conferir responsáveis', pending === 'review']] as const).map(([key, label, selected]) => {
+                                if (key === 'review' && !selected && !counts.review) return null;
+                                return <button key={key} type="button" aria-pressed={selected}
+                                    className="c4-secondary aria-pressed:underline" disabled={saving || loading || (key === 'review' && ownersUnavailable)}
+                                    style={selected ? { boxShadow: 'inset 0 0 0 2px var(--ink)' } : undefined}
+                                    onClick={() => togglePending(key)}>
+                                    {label}
+                                    <span className="tabular-nums font-bold">{loading || (key === 'review' && ownersUnavailable) ? '…' : counts[key]}</span>
+                                </button>;
+                            })}
+                            {pendingOnly && <button type="button" className="min-h-11 text-sm underline"
+                                onClick={() => updateQueue({pending: '', item: ''})}>Limpar pendências</button>}
+                        </div>
+                        {!loading && <p aria-live="polite" className="text-xs text-[var(--muted)]">
+                            {pendingOnly && <strong>{sortedProjects.length} {sortedProjects.length === 1 ? 'contrato' : 'contratos'} · </strong>}
+                            {pending === '1' ? 'Qualquer pendência de responsável ou portal. Escolha um filtro para separar a lista.'
+                                : pending === 'review' ? 'Confira os perfis indisponíveis ou as fichas com responsável divergente.'
+                                : byOwner && byPortal ? 'Somente contratos sem responsável interno e sem vínculo no portal.'
+                                : byOwner ? 'Escolha o responsável interno na coluna Responsável.'
+                                : byPortal ? 'Confira a titularidade antes de liberar o acesso do cliente.'
+                                : 'Os totais consideram os contratos da busca. Combine os dois primeiros filtros para ver quem precisa das duas ações.'}
+                        </p>}
+                    </section>
+                )}
             </div>
             {creating && canCreate && <ManualProjectDialog project={typeof creating === 'object' ? creating : undefined} close={() => setCreating(false)}
                 created={(title, wasArchived) => {
@@ -307,6 +385,8 @@ const Projects: React.FC = () => {
             )}
             {loading ? (
                 <div className="p-12 text-center text-slate-400">Carregando projetos...</div>
+            ) : pending === 'review' && ownersUnavailable ? (
+                <p role="alert">Não foi possível conferir a equipe. <button className="underline" onClick={fetchProjects}>Tentar novamente</button></p>
             ) : sortedProjects.length === 0 ? (loadError && origin !== 'internal') || (manualError && origin !== 'contract' && !pendingOnly) ? null : (
                 <div className="p-12 text-center text-[var(--muted)] bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
                     <Folder className="w-12 h-12 mb-4 mx-auto opacity-20" />
@@ -400,27 +480,26 @@ const Projects: React.FC = () => {
                                                 <User className="w-4 h-4 text-slate-300" />
                                                 {project.staff_name || 'Sem responsável da equipe'}
                                             </div>
+                                            {canCreate && project.staff_id && owners.length > 0 && !ownerIds.has(project.staff_id)
+                                                && <p className="mt-1 text-xs font-semibold">Perfil indisponível. Escolha um responsável ativo.</p>}
+                                            {canCreate && ownerConflicts.includes(project.id)
+                                                && <p className="mt-1 text-xs font-semibold">Há fichas com responsável divergente.</p>}
                                             {project.responsible_name && <p className="mt-1 text-xs">Contato · {project.responsible_name}</p>}
                                             {canCreate && !archived && <select aria-label={`Responsável interno do contrato ${project.id} · ${project.company_display_name}`}
                                                 className="mt-2 max-w-48 rounded border p-2 text-xs dark:bg-neutral-900"
-                                                disabled={saving || !owners.length} value={project.staff_id ?? ''}
-                                                onChange={async event => {
-                                                    const id = event.target.value;
-                                                    if (!id || !window.confirm('Atribuir ' + projectLabel(project) + ' e suas entregas ao responsável escolhido?')) return;
-                                                    setNotice('');
-                                                    setSaving(true);
-                                                    setActionError('');
-                                                    try {
-                                                        const update = await assignContractOwner(project, id);
-                                                        setProjects(rows => rows.map(row => row.id === project.id ? { ...row, ...update } : row));
-                                                        setNotice('Responsável atualizado · ' + projectLabel(project));
-                                                    } catch (error) {
-                                                        setActionError((error as Error).message);
-                                                    } finally { setSaving(false); }
-                                                }}>
+                                                disabled={saving || !owners.length} value={project.staff_id && ownerIds.has(project.staff_id) ? project.staff_id : ''}
+                                                onChange={event => saveOwner(project, event.target.value)}>
                                                 <option value="" disabled>Escolher responsável</option>
                                                 {owners.map(o => <option key={o.id} value={o.id}>{o.name} · {o.email}</option>)}
                                             </select>}
+                                            {canCreate && !archived && project.staff_id && ownerIds.has(project.staff_id)
+                                                && project.deliveries?.some(item => ['landing_page', 'traffic_management', 'website'].includes(item.service_id))
+                                                && <button type="button" disabled={saving}
+                                                    aria-label={`Conferir responsável nas fichas do contrato ${project.id}`}
+                                                    className="block min-h-11 text-xs font-semibold underline disabled:opacity-50"
+                                                    onClick={() => saveOwner(project, project.staff_id!)}>
+                                                    Conferir fichas
+                                                </button>}
                                         </td>
                                         <td data-label="Início" className="p-5">
                                             <div className="flex items-center gap-2">
@@ -486,12 +565,9 @@ const Projects: React.FC = () => {
                                                     {archived ? 'Restaurar' : 'Arquivar'}
                                                 </button>
                                             </div>
-                                            {canCreate && !project.contact_id && (
-                                                <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">
-                                                    Portal sem vínculo · Contrato {project.id}. Confirme a titularidade antes de liberar o acesso.
-                                                </p>
-                                            )}
-                                            {canCreate && project.invitation && (
+                                            {canCreate && !project.contact_id && <RepresentationCheck
+                                                key={profileId + '-' + project.id} id={project.id} />}
+                                            {canCreate && project.contact_id && project.invitation && (
                                                 <ProjectInvitation key={project.invitation.version} project={project}
                                                     refresh={fetchProjects} onReceipt={receipt => setProjects(rows =>
                                                         rows.map(row => row.id === receipt.id &&

@@ -1,14 +1,16 @@
 import { useUserRole } from '../lib/UserRoleContext';
-import { homeFor, clientDeliveryPath, withClientReturn } from '../lib/navigation';
+import { homeFor } from '../lib/navigation';
+import { accessDestination, accessPath } from '../lib/accessReturn';
+import { recoveryLink } from '../lib/recoveryLink';
 import React, { useState, useEffect } from 'react';
 import { supabase, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { parseFormPath, withFormReturn } from '../modules/externalForms/public';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { AccessLayout, PasswordField } from '../components/AccessLayout';
 
 const Home: React.FC = () => {
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(params.get('forgot') === '1' ? 'forgot' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -17,9 +19,7 @@ const Home: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const portalPath = clientDeliveryPath(params.get('returnTo'));
-  const formPath = parseFormPath(params.get('returnTo'))?.path;
+  const destination = accessDestination(params.get('returnTo'));
   const { userRole, loading: checkingAccess, accessError } = useUserRole();
   const loginError = error || (mode === 'login' && !successMessage ? accessError : null);
 
@@ -30,27 +30,20 @@ const Home: React.FC = () => {
     }
     if (checkingAccess || mode !== 'login' || successMessage) return;
 
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const hasRecoveryInHash =
-      window.location.hash.includes('type=recovery') ||
-      hashParams.has('access_token') ||
-      hashParams.has('refresh_token');
-    const searchParams = new URLSearchParams(window.location.search);
-    const hasRecoveryInQuery =
-      searchParams.get('type') === 'recovery' ||
-      searchParams.has('token_hash') ||
-      searchParams.has('code');
-    if (hasRecoveryInHash || hasRecoveryInQuery) {
-      return;
-    }
+    if (recoveryLink(window.location).callback) return;
 
     if (accessError) {
       setError(accessError);
       void supabase.auth.signOut({ scope: 'local' }).catch(() => null);
       return;
     }
-    if (userRole) navigate(formPath ?? (userRole === 'cliente' && portalPath ? portalPath : homeFor(userRole)), { replace: true });
-  }, [checkingAccess, accessError, userRole, mode, successMessage, navigate, formPath, portalPath]);
+    if (userRole) {
+      const target = accessDestination(destination, userRole);
+      navigate(target ?? homeFor(userRole), {
+        replace: true, state: destination && !target ? { accessDenied: true } : null,
+      });
+    }
+  }, [checkingAccess, accessError, userRole, mode, successMessage, navigate, destination]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +112,7 @@ const Home: React.FC = () => {
     setSuccessMessage(null);
 
     try {
-      const redirectTo = window.location.origin + withClientReturn(withFormReturn('/recover-password', formPath ?? null), portalPath);
+      const redirectTo = window.location.origin + accessPath('/recover-password', destination);
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
       if (error) throw error;
       setSuccessMessage('E-mail de recuperação enviado! Verifique sua caixa de entrada.');
@@ -141,8 +134,10 @@ const Home: React.FC = () => {
 
   return (
     <AccessLayout title={mode === 'login' ? 'Entrar' : mode === 'register' ? 'Primeiro acesso' : 'Recuperar senha'}>
-      {portalPath && mode === 'login' && <p>Entre com a conta vinculada ao contrato para consultar a entrega.</p>}
-      {formPath && mode === 'login' && <p>Entre com a conta vinculada ao contrato para continuar no formulário.</p>}
+      {destination?.startsWith('/client') && mode === 'login' && <p>Entre com a conta vinculada ao contrato para consultar a entrega.</p>}
+      {destination?.startsWith('/external/') && mode === 'login' && <p>Entre com a conta vinculada ao contrato para continuar no formulário.</p>}
+      {mode === 'login' && destination && /^\/(p|contracts)\//.test(destination) &&
+        <p>Entre com a conta autorizada para consultar o contrato.</p>}
       {loginError && <p role="alert">{loginError}</p>}
       {successMessage && <p role="status">{successMessage}</p>}
       {mode === 'forgot' && <p>Informe seu e-mail para receber o link de recuperação.</p>}

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { ProtectedPath } from './lib/navigation';
 import ProtectedRoute from './components/ProtectedRoute';
 import { UserRoleProvider } from './lib/UserRoleContext';
@@ -68,6 +68,12 @@ const protectedPages = {
   '/client': <ClientDashboard />,
 } satisfies Record<ProtectedPath, React.ReactElement>;
 
+function InternalAssistant() {
+  const { pathname } = useLocation();
+  if (['/', '/recover-password', '/update-password'].includes(pathname)) return null;
+  return <BrainWidgetWrapper />;
+}
+
 function AppShellFallback() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-950 px-6 text-white">
@@ -109,7 +115,7 @@ const App: React.FC = () => {
 
             <ResetPasswordHandler />
             <Suspense fallback={null}>
-              <BrainWidgetWrapper />
+              <InternalAssistant />
             </Suspense>
           </div>
         </Router>
