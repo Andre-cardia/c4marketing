@@ -1,28 +1,9 @@
+import { ProjectDialog } from './ProjectDialog';
+import { uploadAttachment, downloadAttachment, taskAssignees, writeTask, type Task, type TaskDraft, type Assignee, type TrafficTaskOrigin } from '../../modules/trabalho/public';
 import { dueDay } from '../../lib/taskMetrics';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, User, AlignLeft, Flag, Paperclip, Loader2, Trash2 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
 import { useUserRole } from '../../lib/UserRoleContext';
-
-interface Task {
-    id?: string;
-    project_id: number;
-    title: string;
-    description?: string;
-    status: 'backlog' | 'in_progress' | 'approval' | 'done' | 'paused';
-    priority: 'low' | 'medium' | 'high';
-    assignee?: string;
-    due_date: string;
-    attachments?: { name: string; url: string }[];
-    created_at?: string;
-    created_by?: string;
-}
-
-interface UserSummary {
-    id: string;
-    name: string;
-    role: string;
-}
 
 interface TaskModalProps {
     isOpen: boolean;
@@ -30,68 +11,53 @@ interface TaskModalProps {
     task?: Task; // If provided, we are editing
     projectId: number;
     projectName?: string;
+    trafficOrigin?: TrafficTaskOrigin;
     onSave: () => void;
 }
 
-const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId, projectName, onSave }) => {
-    const { fullName } = useUserRole();
-    const [formData, setFormData] = useState<Task>({
+const TaskModal: React.FC<TaskModalProps> = props => props.isOpen
+    ? <TaskEditor key={[props.projectId, props.task?.id, props.trafficOrigin?.deliveryId,
+        props.trafficOrigin?.campaignId, props.trafficOrigin?.stepId].join('/')} {...props} /> : null;
+
+const TaskEditor: React.FC<TaskModalProps> = ({ onClose, task, projectId, projectName, trafficOrigin, onSave }) => {
+    const { profileId } = useUserRole();
+    const canEditDueDate = !task || (!!profileId && task.created_by_profile_id === profileId);
+    const [formData, setFormData] = useState<TaskDraft>(() => task ? {
+        ...task,
+        due_date: dueDay(task.due_date),
+        attachments: Array.isArray(task.attachments) && task.attachments.length ? task.attachments
+            : task.attachment_url ? [{ name: 'Anexo Antigo', url: task.attachment_url }] : [],
+    } : {
         project_id: projectId,
         title: '',
         description: '',
         status: '' as any,
         priority: '' as any,
-        assignee: '',
+        assignee_profile_id: null,
         due_date: '',
         attachments: []
     });
     const [loading, setLoading] = useState(false);
     const [uploading, setUploading] = useState(false);
-    const [assigneeOptions, setAssigneeOptions] = useState<UserSummary[]>([]);
+    const initialForm = useRef(formData);
+    const requestClose = () => {
+        if (loading || uploading) return;
+        if (initialForm.current !== formData && !window.confirm('Descartar as alterações desta tarefa? Cancele para continuar editando.')) return;
+        onClose();
+    };
+    const [assigneeOptions, setAssigneeOptions] = useState<Assignee[]>([]);
+    const [directoryError, setDirectoryError] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-        if (isOpen) {
-            fetchAssignees();
-        }
-    }, [isOpen]);
-
-    const fetchAssignees = async () => {
-        try {
-            const { data, error } = await supabase
-                .from('app_users')
-                .select('id, name, role')
-                .in('role', ['gestor', 'operacional'])
-                .order('name');
-
-            if (error) throw error;
-            if (data) setAssigneeOptions(data);
-        } catch (err) {
-            console.error('Error fetching assignees:', err);
-        }
-    };
-
-    useEffect(() => {
-        if (task) {
-            setFormData({
-                ...task,
-                due_date: dueDay(task.due_date),
-                attachments: (task.attachments && Array.isArray(task.attachments)) ? task.attachments : ((task as any).attachment_url ? [{ name: 'Anexo Antigo', url: (task as any).attachment_url }] : [])
-            });
-        } else {
-            // Reset for new task
-            setFormData({
-                project_id: projectId,
-                title: '',
-                description: '',
-                status: '' as any,
-                priority: '' as any,
-                assignee: '',
-                due_date: '',
-                attachments: []
-            });
-        }
-    }, [task, projectId, isOpen]);
+        let current = true;
+        void taskAssignees().then(rows => {
+            if (current) setAssigneeOptions(rows);
+        }).catch(() => {
+            if (current) setDirectoryError(true);
+        });
+        return () => { current = false; };
+    }, []);
 
     const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         try {
@@ -118,28 +84,11 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                     continue;
                 }
 
-                // Create unique filename
-                const fileExt = file.name.split('.').pop();
-                const fileName = `${projectId}/${Date.now()}_${i}.${fileExt}`;
-                const filePath = `${fileName}`;
-
-                // Upload to Supabase Storage 'task-attachments' bucket
-                const { error: uploadError } = await supabase.storage
-                    .from('task-attachments')
-                    .upload(filePath, file);
-
-                if (uploadError) {
-                    console.error('Storage error:', uploadError);
+                try {
+                    newAttachments.push(await uploadAttachment(projectId, file));
+                } catch {
                     alert(`Erro ao enviar "${file.name}".`);
-                    continue;
                 }
-
-                // Get Public URL
-                const { data: { publicUrl } } = supabase.storage
-                    .from('task-attachments')
-                    .getPublicUrl(filePath);
-
-                newAttachments.push({ name: file.name, url: publicUrl });
             }
 
             setFormData(prev => ({ ...prev, attachments: newAttachments }));
@@ -161,7 +110,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
     };
 
     const handleDelete = async () => {
-        if (!task?.id) return;
+        if (!task?.id || loading || uploading) return;
 
         if (!window.confirm('Tem certeza que deseja excluir esta tarefa? Esta ação não pode ser desfeita.')) {
             return;
@@ -169,107 +118,32 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
 
         setLoading(true);
         try {
-            await supabase.from('task_history').insert({
-                task_id: task.id,
-                project_id: projectId,
-                action: 'deleted',
-                old_status: task.status,
-                changed_by: fullName || 'Sistema',
-                details: { title: task.title, deleted_id: task.id }
-            });
-
-            const { error } = await supabase
-                .from('project_tasks')
-                .delete()
-                .eq('id', task.id);
-
-            if (error) throw error;
-
+            await writeTask(projectId, task, 'delete');
             onSave();
             onClose();
         } catch (error) {
-            console.error('Error deleting task:', error);
-            alert('Erro ao excluir tarefa');
+            alert('Exclusão não confirmada. Atualize a lista de tarefas.');
+        } finally {
             setLoading(false);
         }
     };
 
-    if (!isOpen) return null;
-
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (loading || uploading || !formData.assignee_profile_id) return;
         setLoading(true);
 
         try {
-            // Exclude project_name (UI only) from data sent to DB
-            const { project_name, ...cleanData } = formData as any;
-
-            const dataToSave = {
-                ...cleanData,
-                due_date: formData.due_date ? new Date(formData.due_date).toISOString() : null,
-                attachments: formData.attachments, // Send JSONB array
-                created_by: cleanData.created_by || fullName || 'Sistema', // Auto-fill author
-            };
-
-            // Clear legacy field to ensure full migration on first edit
-            dataToSave.attachment_url = null;
-
-            console.log('[TaskModal] Saving with created_by:', dataToSave.created_by, '| fullName:', fullName);
-
-            // Helper: tenta salvar com created_by, fallback sem ele se a coluna não existir
-            const trySave = async (data: any, retry = true): Promise<any> => {
-                if (task?.id) {
-                    const { error } = await supabase
-                        .from('project_tasks')
-                        .update(data)
-                        .eq('id', task.id);
-                    if (error) {
-                        if (retry && error.message?.includes('created_by')) {
-                            const { created_by, ...withoutCreatedBy } = data;
-                            return trySave(withoutCreatedBy, false);
-                        }
-                        throw error;
-                    }
-
-                    await supabase.from('task_history').insert({
-                        task_id: task.id,
-                        project_id: projectId,
-                        action: task.status !== data.status ? 'status_change' : 'updated',
-                        old_status: task.status,
-                        new_status: data.status,
-                        changed_by: fullName || 'Sistema',
-                        details: { title: task.title }
-                    });
-                    return null;
-                } else {
-                    const { data: newTask, error } = await supabase
-                        .from('project_tasks')
-                        .insert([data])
-                        .select()
-                        .single();
-                    if (error) {
-                        if (retry && error.message?.includes('created_by')) {
-                            const { created_by, ...withoutCreatedBy } = data;
-                            return trySave(withoutCreatedBy, false);
-                        }
-                        throw error;
-                    }
-
-                    if (newTask) {
-                        await supabase.from('task_history').insert({
-                            task_id: newTask.id,
-                            project_id: projectId,
-                            action: 'created',
-                            new_status: newTask.status,
-                            changed_by: fullName || 'Sistema',
-                            details: { title: newTask.title }
-                        });
-                    }
-                    return newTask;
-                }
-            };
-
-            await trySave(dataToSave);
+            await writeTask(projectId, task, {
+                title: formData.title,
+                description: formData.description,
+                priority: formData.priority,
+                status: formData.status,
+                assignee_profile_id: formData.assignee_profile_id,
+                ...(canEditDueDate && { due_date: formData.due_date ? new Date(formData.due_date).toISOString() : null }),
+                attachments: formData.attachments,
+                attachment_url: null,
+            }, trafficOrigin);
 
             onSave();
             onClose();
@@ -282,14 +156,11 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
         }
     };
 
-
-
-    // ... (existing code)
-
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <ProjectDialog label={task ? 'Editar Tarefa' : 'Nova Tarefa'} close={requestClose}
+            className="w-[94vw] max-w-2xl max-h-[92vh] bg-white dark:bg-neutral-900">
             <div className="bg-white dark:bg-neutral-900 rounded-c4 shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] border border-neutral-200 dark:border-neutral-800">
-                <form onSubmit={handleSubmit} className="flex flex-col h-full">
+                <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
 
                     {/* Header */}
                     <div className="px-6 py-4 border-b border-neutral-100 dark:border-neutral-800 flex justify-between items-center bg-white dark:bg-neutral-950">
@@ -304,13 +175,19 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                             )}
 
                         </div>
-                        <button type="button" onClick={onClose} className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-c4 transition-colors text-neutral-400">
+                        <button type="button" disabled={loading || uploading} onClick={requestClose} aria-label="Fechar tarefa" className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-c4 transition-colors text-neutral-400">
                             <X size={20} />
                         </button>
                     </div>
 
                     {/* Body */}
                     <div className="p-6 overflow-y-auto space-y-6 flex-1">
+
+                        {task?.traffic_origin && (
+                            <p className="text-sm text-neutral-700 dark:text-neutral-200 break-words">
+                                <strong>Origem da tarefa</strong> · {task.traffic_origin}
+                            </p>
+                        )}
 
                         {/* Title */}
                         <div>
@@ -320,7 +197,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                             <input
                                 type="text"
                                 required
-                                value={formData.title}
+                                aria-label="Tarefa" value={formData.title}
                                 onChange={e => setFormData({ ...formData, title: e.target.value })}
                                 className="w-full px-4 py-2 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-2 focus:ring-brand-coral outline-none"
                                 placeholder="Título da tarefa..."
@@ -352,7 +229,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                 <div className="relative">
                                     <Flag className="absolute left-3 top-2.5 w-4 h-4 text-neutral-400" />
                                     <select
-                                        value={formData.priority}
+                                        aria-label="Prioridade" value={formData.priority}
                                         onChange={e => setFormData({ ...formData, priority: e.target.value as any })}
                                         required
                                         className="w-full pl-10 pr-4 py-2 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white outline-none appearance-none"
@@ -371,7 +248,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                     Status <span className="text-red-500">*</span>
                                 </label>
                                 <select
-                                    value={formData.status}
+                                    aria-label="Status" value={formData.status}
                                     onChange={e => setFormData({ ...formData, status: e.target.value as any })}
                                     required
                                     className="w-full px-4 py-2 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white outline-none"
@@ -393,27 +270,29 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                 <div className="relative">
                                     <User className="absolute left-3 top-2.5 w-4 h-4 text-neutral-400" />
                                     <select
-                                        value={formData.assignee}
-                                        onChange={e => setFormData({ ...formData, assignee: e.target.value })}
+                                        aria-label="Responsável"
+                                        value={formData.assignee_profile_id || ''}
+                                        onChange={e => setFormData({ ...formData, assignee_profile_id: e.target.value })}
                                         required
                                         className="w-full pl-10 pr-4 py-2 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white outline-none appearance-none"
                                     >
                                         <option value="">Selecione...</option>
+                                        {formData.assignee_profile_id && !assigneeOptions.some(u => u.id === formData.assignee_profile_id) &&
+                                            <option value={formData.assignee_profile_id}>Manter vínculo anterior · {task?.assignee}</option>}
                                         {assigneeOptions.map(user => (
-                                            <option key={user.id} value={user.name}>
-                                                {user.name} ({user.role})
+                                            <option key={user.id} value={user.id}>
+                                                {user.name} ({user.role}) · {user.email}
                                             </option>
                                         ))}
                                     </select>
                                 </div>
+                                {directoryError && <p role="alert">Não foi possível consultar os responsáveis.</p>}
+                                {task?.assignee && !task.assignee_profile_id &&
+                                    <p role="status">Registro antigo de {task.assignee}. Confira o perfil antes de atribuir.</p>}
                             </div>
 
                             {/* Due Date */}
                             {(() => {
-                                const isEditing = !!task?.id;
-                                const isAuthor = !isEditing || (task?.created_by && task.created_by === fullName);
-                                const canEditDueDate = !isEditing || isAuthor;
-
                                 return (
                                     <div>
                                         <label className="block text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase mb-1 tracking-wider">
@@ -424,7 +303,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                             <input
                                                 type="date"
                                                 required
-                                                value={formData.due_date}
+                                                aria-label="Prazo" value={formData.due_date}
                                                 onChange={e => canEditDueDate && setFormData({ ...formData, due_date: e.target.value })}
                                                 onClick={(e) => canEditDueDate && (e.target as HTMLInputElement).showPicker?.()}
                                                 disabled={!canEditDueDate}
@@ -432,7 +311,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                                 className={`w-full pl-10 pr-4 py-2 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white outline-none ${canEditDueDate ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}
                                             />
                                             {!canEditDueDate && (
-                                                <p className="text-[10px] text-amber-500 mt-1">🔒 Apenas o criador ({task?.created_by}) pode alterar o prazo</p>
+                                                <p className="text-[10px] text-amber-500 mt-1">🔒 Apenas o criador com perfil confirmado pode alterar o prazo</p>
                                             )}
                                         </div>
                                     </div>
@@ -448,7 +327,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                             <textarea
                                 rows={6}
                                 required
-                                value={formData.description}
+                                aria-label="Descrição" value={formData.description}
                                 onChange={e => setFormData({ ...formData, description: e.target.value })}
                                 className="w-full p-4 rounded-c4 border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-2 focus:ring-brand-coral outline-none resize-none"
                                 placeholder="Detalhes da tarefa..."
@@ -473,9 +352,10 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                         <div key={index} className="flex items-center justify-between p-3 rounded-c4 bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
                                             <div className="flex items-center gap-2 overflow-hidden">
                                                 <Paperclip size={18} className="text-brand-coral flex-shrink-0" />
-                                                <a href={file.url} target="_blank" rel="noopener noreferrer" className="text-sm text-neutral-700 dark:text-neutral-200 truncate hover:underline" title={file.name}>
+                                                <button type="button" onClick={() => downloadAttachment(file).catch(() =>
+                                                    alert('Não foi possível baixar o anexo. Confira seu acesso e tente novamente.'))} className="text-sm text-neutral-700 dark:text-neutral-200 truncate hover:underline" title={file.name}>
                                                     {file.name}
-                                                </a>
+                                                </button>
                                             </div>
                                             <button
                                                 type="button"
@@ -492,7 +372,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
 
                             {/* Upload Button - Hidden if limit reached */}
                             {(!formData.attachments || formData.attachments.length < 6) && (
-                                <div
+                                <button type="button" disabled={uploading || loading}
                                     onClick={() => fileInputRef.current?.click()}
                                     className={`border-2 border-dashed border-neutral-200 dark:border-neutral-700 rounded-c4 p-4 flex items-center justify-center text-neutral-400 gap-2 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors ${uploading ? 'opacity-50 pointer-events-none' : ''}`}
                                 >
@@ -507,14 +387,14 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                                             <span>Anexar arquivos (Máx 6, 2MB cada)...</span>
                                         </>
                                     )}
-                                </div>
+                                </button>
                             )}
                         </div>
 
                     </div>
 
                     {/* Footer */}
-                    <div className="p-6 border-t border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center justify-between">
+                    <div className="p-3 sm:p-6 border-t border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex flex-wrap gap-2 items-center justify-between">
                         <div>
                             {task?.id && (
                                 <button
@@ -532,7 +412,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
                         <div className="flex gap-3">
                             <button
                                 type="button"
-                                onClick={onClose}
+                                disabled={loading || uploading} onClick={requestClose}
                                 className="px-4 py-2 text-xs text-neutral-500 font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-c4 transition-colors"
                             >
                                 Cancelar
@@ -549,7 +429,7 @@ const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, task, projectId,
 
                 </form>
             </div>
-        </div>
+        </ProjectDialog>
     );
 };
 

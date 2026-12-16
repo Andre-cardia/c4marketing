@@ -1,3 +1,4 @@
+import { hasBrainError, type AskBrainResponse } from '../supabase/functions/_shared/brain-result';
 import { supabase } from './supabase';
 
 export type HostProfile = {
@@ -49,6 +50,7 @@ type Result = {
     googleReady: boolean;
     slots: string[];
     bookings: Meeting[];
+    association?: Pick<Meeting, 'id' | 'version'> & Partial<Pick<Meeting, 'project_id' | 'lead_id'>>;
     booking: Meeting & { google_invite?: boolean; manage_token?: string };
     url: string;
     nonce: string;
@@ -58,6 +60,7 @@ export async function agenda(action: string, args: Record<string, unknown> = {})
     const { data, error } = await supabase.functions.invoke('agenda', { body: { ...args, action } });
     if (error || !data) throw new Error('Agenda indisponível. Tente novamente.');
     if (data.error) throw new Error(data.error);
+    if (hasBrainError(data)) throw new Error('Agenda indisponível. Tente novamente.');
     return data;
 }
 
@@ -84,9 +87,14 @@ export function agendaQuestion(input: string) {
     };
 }
 
-export async function agendaAnswer(request: NonNullable<ReturnType<typeof agendaQuestion>>) {
+export async function agendaAnswer(request: NonNullable<ReturnType<typeof agendaQuestion>>): Promise<AskBrainResponse> {
     try {
         const { bookings } = await agenda('brain', request);
+        if (!Array.isArray(bookings) || bookings.some(b => !b || typeof b.subject !== 'string'
+            || typeof b.start_at !== 'string' || !Number.isFinite(Date.parse(b.start_at))
+            || (request.team && typeof b.agenda_hosts?.label !== 'string'))) {
+            return { ok: false, code: 'agenda' };
+        }
         const items = bookings.filter(
             (b) =>
                 !request.day ||
@@ -104,15 +112,12 @@ export async function agendaAnswer(request: NonNullable<ReturnType<typeof agenda
             );
         });
         return {
+            ok: true,
             answer: label + ' na C4 (Brasília)\n\n' + (lines.join('\n') || 'Nenhuma reunião neste período.'),
             documents: [],
             meta: { source: 'agenda' },
         };
     } catch {
-        return {
-            answer: 'Não consegui consultar a Agenda C4 agora.',
-            documents: [],
-            meta: { error: 'agenda_unavailable' },
-        };
+        return { ok: false, code: 'agenda' };
     }
 }

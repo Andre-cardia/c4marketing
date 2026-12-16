@@ -1,14 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { askBrain, addToBrain, BrainDocument, createChatSession, addChatMessage } from '../lib/brain';
+import { useRef, useEffect } from 'react';
+import { useBrainChat, BrainNotice } from '../modules/brain/public';
 import { Send, Bot, User, Loader2, FileText, X } from 'lucide-react';
 import { GenUIParser } from './chat/GenUIParser';
 import { useUserRole } from '../lib/UserRoleContext';
-
-interface Message {
-    role: 'user' | 'assistant';
-    content: string;
-    sources?: BrainDocument[];
-}
 
 interface BrainChatProps {
     onClose?: () => void;
@@ -30,122 +24,12 @@ export function BrainChat({
     inputPlaceholder = 'Pergunte ao cérebro corporativo...',
 }: BrainChatProps) {
     const { avatarUrl } = useUserRole();
-    const [query, setQuery] = useState('');
-    const [sessionId, setSessionId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<Message[]>([
-        { role: 'assistant', content: initialMessage }
-    ]);
-    const [loading, setLoading] = useState(false);
+    const { messages, input, setInput, isLoading, disabled, send, notice, retry } =
+        useBrainChat('widget', { title: sessionTitle, forcedAgent });
     const messagesEndRef = useRef<HTMLDivElement>(null);
-
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    };
-
     useEffect(() => {
-        scrollToBottom();
-    }, [messages]);
-
-    const handleAsk = async (e?: React.FormEvent) => {
-        e?.preventDefault();
-        if (!query.trim() || loading) return;
-
-        let activeSessionId = sessionId;
-        if (!activeSessionId) {
-            try {
-                const session = await createChatSession(sessionTitle);
-                activeSessionId = session.id;
-                setSessionId(session.id);
-            } catch (err) {
-                console.error('Failed to create widget chat session:', err);
-            }
-        }
-
-        const userMessage = query;
-        setQuery('');
-        setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
-        setLoading(true);
-
-        if (activeSessionId) {
-            addChatMessage(activeSessionId, 'user', userMessage).catch(err => {
-                console.error('Failed to persist user message in widget session:', err);
-            });
-        }
-
-        // Fire-and-forget: Save user message to Brain
-        addToBrain(userMessage, {
-            type: 'chat_log',
-            role: 'user',
-            timestamp: new Date().toISOString(),
-            status: 'active',
-            session_id: activeSessionId
-        }).catch(err => console.error('Failed to save user chat log:', err));
-
-        try {
-            const response = await askBrain(
-                userMessage,
-                activeSessionId || undefined,
-                forcedAgent ? { forcedAgent } : undefined
-            );
-
-            setMessages(prev => [...prev, {
-                role: 'assistant',
-                content: response.answer,
-                sources: response.documents
-            }]);
-
-            // A agenda é consultada em tempo real. Não indexar os assuntos das reservas.
-            if (response.meta?.source === 'agenda') return;
-            if (activeSessionId) {
-                addChatMessage(activeSessionId, 'assistant', response.answer).catch(err => {
-                    console.error('Failed to persist assistant message in widget session:', err);
-                });
-            }
-
-            // Fire-and-forget: Save assistant message to Brain
-            addToBrain(response.answer, {
-                type: 'chat_log',
-                role: 'assistant',
-                timestamp: new Date().toISOString(),
-                status: 'active',
-                session_id: activeSessionId,
-                related_query: userMessage
-            }).catch(err => console.error('Failed to save assistant chat log:', err));
-
-        } catch (error: any) {
-            console.error('Brain Error:', error);
-
-            let errorMessage = error.message || 'Erro desconhecido';
-
-            if (error && typeof error === 'object' && 'context' in error) {
-                try {
-                    const body = await error.context.json();
-                    if (body.error) {
-                        errorMessage = body.error;
-                    } else {
-                        errorMessage = JSON.stringify(body);
-                    }
-                } catch (e) {
-                    // Fallback
-                }
-            }
-
-            if (errorMessage.includes('Failed to send a request')) {
-                errorMessage = 'Falha de conexão. Verifique se as funções foram publicadas (deploy).';
-            }
-
-            if (errorMessage.includes('non-2xx status code')) {
-                errorMessage = `Erro interno do Cérebro (Server Error). Detalhes: ${errorMessage}`;
-            }
-
-            setMessages(prev => [...prev, {
-                role: 'assistant',
-                content: `❌ Erro: ${errorMessage}`
-            }]);
-        } finally {
-            setLoading(false);
-        }
-    };
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages, isLoading]);
 
     return (
         <div className="flex flex-col h-full bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100 rounded-c4 overflow-hidden shadow-2xl">
@@ -161,7 +45,7 @@ export function BrainChat({
                     </div>
                 </div>
                 {onClose && (
-                    <button onClick={onClose} className="p-1 hover:bg-slate-100 dark:hover:bg-neutral-800 rounded-md transition-colors">
+                    <button aria-label="Fechar assistente" onClick={onClose} className="p-1 hover:bg-slate-100 dark:hover:bg-neutral-800 rounded-md transition-colors">
                         <X className="w-5 h-5 text-slate-400 dark:text-neutral-500" />
                     </button>
                 )}
@@ -169,7 +53,7 @@ export function BrainChat({
 
             {/* Messages */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar bg-slate-50 dark:bg-black/40">
-                {messages.map((msg, idx) => (
+                {[{ role: 'assistant', content: initialMessage, sources: [] }, ...messages].map((msg, idx) => (
                     <div key={idx} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                         {msg.role === 'assistant' && (
                             <div className="w-8 h-8 rounded-full bg-brand-coral/10 flex items-center justify-center flex-shrink-0 border border-brand-coral/20 shadow-sm">
@@ -220,7 +104,7 @@ export function BrainChat({
                         )}
                     </div>
                 ))}
-                {loading && (
+                {isLoading && (
                     <div className="flex gap-3">
                         <div className="w-8 h-8 rounded-full bg-brand-coral/10 flex items-center justify-center flex-shrink-0 border border-brand-coral/20">
                             <Bot className="w-4 h-4 text-brand-coral" />
@@ -233,19 +117,19 @@ export function BrainChat({
                 <div ref={messagesEndRef} />
             </div>
 
-            {/* Input gratitude */}
-            <form onSubmit={handleAsk} className="p-4 bg-white dark:bg-neutral-950/80 border-t border-slate-200 dark:border-neutral-800">
+            <BrainNotice notice={notice} retry={retry} />
+            <form onSubmit={send} className="p-4 bg-white dark:bg-neutral-950/80 border-t border-slate-200 dark:border-neutral-800">
                 <div className="relative flex items-center">
                     <input
                         type="text"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
+                        value={input} disabled={disabled}
+                        onChange={(e) => setInput(e.target.value)}
                         placeholder={inputPlaceholder}
                         className="w-full bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-neutral-100 placeholder-slate-400 dark:placeholder-neutral-500 text-[13px] rounded-c4 py-3 pl-4 pr-12 focus:outline-none focus:ring-1 focus:ring-brand-coral/50 focus:border-brand-coral/50 transition-all shadow-inner dark:shadow-none"
                     />
                     <button
                         type="submit"
-                        disabled={!query.trim() || loading}
+                        disabled={!input.trim() || disabled}
                         className="absolute right-2 p-2 bg-brand-coral hover:bg-brand-coral/90 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-lg shadow-brand-coral/20"
                     >
                         <Send className="w-4 h-4" />

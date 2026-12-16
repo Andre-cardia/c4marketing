@@ -34,6 +34,7 @@ const ProposalView: React.FC = () => {
     const [proposal, setProposal] = useState<Proposal | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [templates, setTemplates] = useState<ContractTemplate[]>([]);
     const [record, setRecord] = useState<ReviewedContract | null>(null);
     const [termsUnavailable, setTermsUnavailable] = useState(false);
@@ -44,14 +45,17 @@ const ProposalView: React.FC = () => {
         let cancelled = false;
         setLoading(true);
         setError(false);
+        setProposal(null);
+        setTemplates([]);
         setShowForm(false);
         setRecord(null);
         setTermsUnavailable(false);
         const fetchProposal = async () => {
             try {
-                const { data, error } = await supabase.rpc('get_proposal_by_slug', { p_slug: slug });
-                if (error || !data) throw new Error('Proposta indisponível.');
-                if (cancelled) return;
+                const { data, error, status } = await supabase.rpc('get_proposal_by_slug', { p_slug: slug });
+                if (cancelled || status === 401 || status === 403 || error?.code === '42501') return;
+                if (error) throw error;
+                if (!data) return;
                 setProposal(data);
                 try {
                     if (data.status === 'accepted') {
@@ -59,9 +63,10 @@ const ProposalView: React.FC = () => {
                         const { data: { session } } = await supabase.auth.getSession();
                         if (!session) return;
                         // Respect existing access policies. Never label today's terms as accepted.
-                        const { data: row } = await supabase.from('acceptances')
+                        const { data: row, error: readError } = await supabase.from('acceptances')
                             .select('contract_snapshot').eq('proposal_id', data.id)
                             .order('timestamp', { ascending: false }).limit(1).maybeSingle();
+                        if (readError) throw readError;
                         if (!cancelled) {
                             setRecord(acceptedContract(row?.contract_snapshot));
                             if (row?.contract_snapshot?.proposal) setProposal({ ...row.contract_snapshot.proposal, status: 'accepted' });
@@ -81,7 +86,7 @@ const ProposalView: React.FC = () => {
         };
         fetchProposal();
         return () => { cancelled = true; };
-    }, [slug]);
+    }, [slug, attempt]);
 
     const negotiated = negotiatedServices(proposal?.services);
     const invalidPricing = proposal && negotiated && pricingError(negotiated, proposal.contract_duration);
@@ -102,14 +107,19 @@ const ProposalView: React.FC = () => {
         );
     }
 
-    if (!error && alreadyAccepted && !proposal.id) {
+    if (error) return <main className="min-h-screen grid place-content-center gap-4 px-6 text-center bg-white text-slate-900">
+        <h1 className="text-2xl font-bold">Não foi possível consultar a proposta.</h1>
+        <button className="underline" onClick={() => setAttempt(n => n + 1)}>Tentar novamente</button>
+    </main>;
+
+    if (alreadyAccepted && !proposal.id) {
         return <main className="min-h-screen grid place-content-center gap-4 px-6 text-center bg-white text-slate-900">
             <h1 className="text-2xl font-bold">Proposta já aceita</h1>
             <a className="underline" href="/">Entre na conta autorizada para consultar o contrato</a>
         </main>;
     }
 
-    if (error || !proposal || !documentTerms) {
+    if (!proposal || !documentTerms) {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4">
                 <h1 className="text-4xl font-black text-slate-900 mb-4">404</h1>
@@ -178,8 +188,10 @@ const ProposalView: React.FC = () => {
                     {canShowTerms ? <ContractDetails terms={documentTerms.terms} /> : (
                         <p role="status" className="text-center px-6 py-8">
                             {alreadyAccepted
-                                ? 'Consulte a cópia do contrato registrado no aceite para conferir as condições originais.'
-                                : 'Não foi possível carregar a minuta. Atualize a página para conferir as condições antes de aceitar.'}
+                                ? termsUnavailable ? 'Não foi possível consultar o documento aceito.'
+                                    : 'Consulte a cópia do contrato registrado no aceite para conferir as condições originais.'
+                                : 'Não foi possível carregar a minuta. Confira as condições antes de aceitar.'}
+                            {termsUnavailable && <button className="ml-2 underline" onClick={() => setAttempt(n => n + 1)}>Tentar novamente</button>}
                         </p>
                     )}
                 </div>

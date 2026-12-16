@@ -18,7 +18,14 @@ const Services: React.FC<ServicesProps> = ({ services = ['traffic_management'] }
 
   const getServiceData = (id: string) => {
     if (!Array.isArray(services)) return null;
-    return services.find((s: any) => (typeof s === 'string' ? s === id : s.id === id));
+    const matches = services.flatMap((s,i) => (typeof s === 'string' ? s : s.id) === id ? [i] : []);
+    const first = services[matches[0]];
+    if (matches.length <= 1) return first;
+    const details = matches.map(i => {
+      const item = services[i];
+      return 'Item ' + (i + 1) + ' · ' + (typeof item === 'string' || !item.details?.trim() ? 'Escopo padrão' : item.details.trim());
+    }).join(' • ');
+    return { ...(typeof first === 'string' ? {id, price:0} : first), details };
   };
 
   const platforms = TRAFFIC_MANAGEMENT_CONFIG.platforms;

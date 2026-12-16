@@ -1,27 +1,17 @@
+import { serviceRoute, serviceLabel } from '../modules/operacao/public';
+import ManualProjectDialog from '../components/projects/ManualProjectDialog';
+import ProjectInvitation from '../components/projects/ProjectInvitation';
+import { assignContractOwner, projectChoices, manualProjects, archiveManualProject, type ManualProject } from '../modules/operacao/public';
 import PageHeading from '../components/PageHeading';
 import React, { useState, useEffect, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Folder, ExternalLink, Activity, Globe, ShoppingCart, BarChart, Server, Layout, ArrowUpDown, ArrowUp, ArrowDown, Calendar, User, Search, LayoutDashboard, Edit, Trash2, Bot, KeyRound } from 'lucide-react';
+import { changeArchive, listProjects, saveCompanyAlias, type Project } from '../modules/operacao/public';
+import { canAccess } from '../lib/navigation';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Folder, ExternalLink, Activity, Globe, ShoppingCart, BarChart, Server, Layout, ArrowUpDown, ArrowUp, ArrowDown, Calendar, User, Search, LayoutDashboard, Archive, ArchiveRestore, Bot, KeyRound } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 import KanbanBoardModal from '../components/projects/KanbanBoardModal';
-import CreateProjectModal from '../components/projects/CreateProjectModal';
 import ProjectCredentialsModal from '../components/projects/ProjectCredentialsModal';
 import { getCompanyDisplayName } from '../lib/utils';
-
-interface Project {
-    id: number;
-    proposal_id: number;
-    company_name: string;
-    company_alias?: string | null;
-    company_display_name: string;
-    responsible_name: string;
-    email?: string;
-    status: string;
-    services: any[];
-    created_at: string;
-    slug: string;
-}
 
 type SortKey = 'company_name' | 'created_at' | 'responsible_name';
 type SortDirection = 'asc' | 'desc';
@@ -35,133 +25,114 @@ const Projects: React.FC = () => {
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const [loadError, setLoadError] = useState(false);
-    const [kanbanUnavailable, setKanbanUnavailable] = useState(false);
-    const { userRole, loading: roleLoading } = useUserRole();
+    const { userRole } = useUserRole();
     const [projects, setProjects] = useState<Project[]>([]);
+    const [manual, setManual] = useState<ManualProject[]>([]);
+    const [manualError, setManualError] = useState(false);
+    const [creating, setCreating] = useState<boolean | ManualProject>(false);
+    const canCreate = userRole === 'admin' || userRole === 'gestor';
     const [loading, setLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [sortConfig, setSortConfig] = useState<SortConfig>({ key: 'created_at', direction: 'desc' });
-    const [selectedProjectForKanban, setSelectedProjectForKanban] = useState<Project | null>(null);
-    const [showCreateModal, setShowCreateModal] = useState(false);
-    const [projectToEdit, setProjectToEdit] = useState<Project | undefined>(undefined);
+    const source = searchParams.get('source');
+    const origin = source === 'internal' || source === 'contract' ? source : '';
+    const pendingOnly = origin !== 'internal' && canCreate && searchParams.get('pending') === '1';
+    const [owners, setOwners] = useState<{id: string; name: string; email: string}[]>([]);
+    const searchTerm = searchParams.get('q') || '';
+    const sort = searchParams.get('sort');
+    const sortConfig = useMemo<SortConfig>(() => ({
+        key: sort === 'company_name' || sort === 'responsible_name' ? sort : 'created_at',
+        direction: searchParams.get('dir') === 'asc' ? 'asc' : 'desc',
+    }), [sort, searchParams]);
+    const archived = searchParams.get('archived') === '1';
+    const boardId = searchParams.get('kanban');
+    const selectedProjectForKanban = projects.find(p => !p.archived && String(p.id) === boardId) ?? null;
+    const kanbanUnavailable = boardId !== null && !loading && !loadError && !selectedProjectForKanban;
+    const updateQueue = (values: Record<string, string>) => {
+        const params = new URLSearchParams(searchParams);
+        for (const [key, value] of Object.entries(values)) {
+            if (value) params.set(key, value);
+            else params.delete(key);
+        }
+        setSearchParams(params, { replace: true });
+    };
+    const closeBoard = () => {
+        if (searchParams.get('from') === 'today') navigate('/dashboard', { replace: true });
+        else updateQueue({ kanban: '' });
+    };
+    const [confirming, setConfirming] = useState<Project | (ManualProject & { company_display_name: string }) | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [notice, setNotice] = useState('');
+    const [actionError, setActionError] = useState('');
+    const confirmation = React.useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        if (confirming) confirmation.current?.showModal();
+    }, [confirming]);
+    const loadSequence = React.useRef(0);
     const [credentialProject, setCredentialProject] = useState<Project | null>(null);
 
     useEffect(() => {
         fetchProjects();
-    }, []);
+    }, [canCreate]);
 
     const fetchProjects = async () => {
+        const request = ++loadSequence.current;
+        setLoading(true);
+        setLoadError(false);
+        setActionError('');
         try {
-            setLoading(true);
-            setLoadError(false);
-            const { data: acceptances, error } = await supabase
-                .from('acceptances')
-                .select('*')
-                .eq('status', 'Ativo')
-                .order('timestamp', { ascending: false });
-
-            if (error) throw error;
-
-            if (!acceptances) {
-                setProjects([]);
-                return;
-            }
-
-            const projectsData: Project[] = [];
-
-            for (const acc of acceptances) {
-                let services: any[] = [];
-                let slug = '';
-
-                if (acc.contract_snapshot && acc.contract_snapshot.proposal) {
-                    services = acc.contract_snapshot.proposal.services || [];
-                    slug = acc.contract_snapshot.proposal.slug || '';
-                } else if (acc.proposal_id) {
-                    const { data: proposal } = await supabase
-                        .from('proposals')
-                        .select('services, slug')
-                        .eq('id', acc.proposal_id)
-                        .single();
-
-                    if (proposal) {
-                        services = proposal.services || [];
-                        slug = proposal.slug || '';
-                    }
-                }
-
-                projectsData.push({
-                    id: acc.id,
-                    proposal_id: acc.proposal_id,
-                    company_name: acc.company_name,
-                    company_alias: acc.company_alias || null,
-                    company_display_name: getCompanyDisplayName(acc.company_name, acc.company_alias),
-                    responsible_name: acc.name,
-                    email: acc.email,
-                    status: acc.status,
-                    services: services,
-                    created_at: acc.timestamp,
-                    slug: slug
-                });
-            }
-
-            setProjects(projectsData);
-
-        } catch (error) {
-            setLoadError(true);
-            console.error('Error fetching projects:', error);
+            const [contracts, independent, choices] = await Promise.allSettled([
+                listProjects(), manualProjects(), canCreate ? projectChoices() : null,
+            ]);
+            if (request !== loadSequence.current) return;
+            setOwners(choices.status === 'fulfilled' ? choices.value?.owners ?? [] : []);
+            if (choices.status === 'rejected') setActionError('Não foi possível carregar os responsáveis da equipe.');
+            setManualError(independent.status === 'rejected');
+            setManual(independent.status === 'fulfilled' ? independent.value : []);
+            setLoadError(contracts.status === 'rejected');
+            setProjects(contracts.status === 'fulfilled' ? contracts.value : []);
+        } catch {
+            if (request === loadSequence.current) setLoadError(true);
         } finally {
-            setLoading(false);
+            if (request === loadSequence.current) setLoading(false);
         }
     };
 
+    const focusedItem = searchParams.get('item');
     useEffect(() => {
-        const id = searchParams.get('kanban');
-        if (id === null || loading || loadError) return;
-        const project = projects.find(item => String(item.id) === id);
-        setSelectedProjectForKanban(project ?? null);
-        setKanbanUnavailable(!project);
-        const remaining = new URLSearchParams(searchParams);
-        remaining.delete('kanban');
-        setSearchParams(remaining, { replace: true });
-    }, [searchParams, setSearchParams, projects, loading, loadError]);
+        if (!focusedItem || loading || loadError || boardId !== null) return;
+        const opener = document.getElementById('service-' + focusedItem);
+        opener?.focus({ preventScroll: true });
+        opener?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }, [focusedItem, loading, loadError, boardId]);
+
+    const openService = (route: string, item: string) => {
+        const queue = new URLSearchParams(searchParams);
+        queue.set('item', item);
+        // Both browser Back and the explicit link should restore the same row.
+        setSearchParams(queue, { replace: true });
+        navigate(route, { state: { queue: queue.toString() } });
+    };
 
     const handleSort = (key: SortKey) => {
-        setSortConfig(current => ({
-            key,
-            direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc'
-        }));
+        updateQueue({ sort: key, dir: sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc', item: '' });
     };
 
     const sortedProjects = useMemo(() => {
-        let sorted = [...projects];
-
-        if (searchTerm) {
-            const lowerTerm = searchTerm.toLowerCase();
-            sorted = sorted.filter(p =>
-                p.company_display_name.toLowerCase().includes(lowerTerm) ||
-                p.company_name.toLowerCase().includes(lowerTerm) ||
-                p.responsible_name.toLowerCase().includes(lowerTerm)
-            );
-        }
-
-        sorted.sort((a, b) => {
-            if (sortConfig.key === 'company_name') {
-                return sortConfig.direction === 'asc'
-                    ? a.company_display_name.localeCompare(b.company_display_name)
-                    : b.company_display_name.localeCompare(a.company_display_name);
-            } else if (sortConfig.key === 'responsible_name') {
-                return sortConfig.direction === 'asc'
-                    ? a.responsible_name.localeCompare(b.responsible_name)
-                    : b.responsible_name.localeCompare(a.responsible_name);
-            } else {
-                return sortConfig.direction === 'asc'
-                    ? new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-                    : new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-            }
-        });
-
-        return sorted;
-    }, [projects, sortConfig, searchTerm]);
+        const term = searchTerm.trim().toLocaleLowerCase('pt-BR');
+        const queue = [...projects, ...manual.map(p => ({...p, company_display_name:p.company_name}))];
+        const owner = (p: typeof queue[number]) => 'title' in p ? p.responsible_name : p.staff_name ?? '';
+        return queue.filter(p => p.archived === archived &&
+            (!origin || (origin === 'internal') === ('title' in p)) &&
+            (!pendingOnly || (!('title' in p) && (!p.contact_id || !p.staff_name))) &&
+            [p.company_display_name, p.company_name, p.responsible_name, 'staff_name' in p ? p.staff_name : '', 'title' in p ? p.title : 'Contrato #' + p.id]
+                .some(value => value?.toLocaleLowerCase('pt-BR').includes(term)))
+            .sort((a,b) => {
+                const key = sortConfig.key === 'company_name' ? 'company_display_name' : sortConfig.key;
+                const diff = key === 'created_at' ? Date.parse(a.created_at) - Date.parse(b.created_at)
+                    : key === 'company_display_name' ? a[key].localeCompare(b[key], 'pt-BR')
+                    : owner(a).localeCompare(owner(b), 'pt-BR');
+                return sortConfig.direction === 'asc' ? diff : -diff;
+            });
+    }, [projects, manual, sortConfig, searchTerm, archived, pendingOnly, origin]);
 
     const getSortIcon = (key: SortKey) => {
         if (sortConfig.key !== key) return <ArrowUpDown className="w-4 h-4 opacity-30" />;
@@ -181,56 +152,29 @@ const Projects: React.FC = () => {
         }
     };
 
-    const getServiceLabel = (serviceId: string) => {
-        switch (serviceId) {
-            case 'traffic_management': return 'Tráfego';
-            case 'hosting': return 'Hospedagem';
-            case 'landing_page': return 'Landing Page';
-            case 'website': return 'Website';
-            case 'ecommerce': return 'E-commerce';
-            case 'consulting': return 'Consultoria';
-            case 'ai_agents': return 'Agentes de IA';
-            default: return 'Serviço';
-        }
-    };
+    const projectLabel = (p: NonNullable<typeof confirming>) => 'title' in p
+        ? p.title + ' · ' + p.company_display_name + ' · Projeto interno'
+        : p.company_display_name + ' · Contrato #' + p.id;
 
-    const getServiceRoute = (serviceId: string, projectId: number) => {
-        switch (serviceId) {
-            case 'traffic_management': return `/projects/${projectId}/traffic`;
-            case 'hosting': return `/projects/${projectId}/hosting`;
-            case 'landing_page': return `/projects/${projectId}/lp`;
-            case 'website': return `/projects/${projectId}/website`;
-            case 'ecommerce': return `/projects/${projectId}/ecommerce`;
-            case 'consulting': return `/projects/${projectId}/consulting`;
-            case 'ai_agents': return `/projects/${projectId}/ai-agents`;
-            default: return null;
-        }
-    };
-
-    const handleDeleteProject = async (project: Project) => {
-        if (!window.confirm(`Tem certeza que deseja excluir o projeto "${project.company_display_name}"?`)) return;
-
+    const handleArchive = async (project: NonNullable<typeof confirming>) => {
+        if (saving) return;
+        setSaving(true);
+        setActionError('');
+        setNotice('');
         try {
-            setLoading(true);
-            const { error } = await supabase
-                .from('acceptances')
-                .update({ status: 'Inativo' })
-                .eq('id', project.id);
-
-            if (error) throw error;
-
-            fetchProjects();
+            if ('title' in project) await archiveManualProject(project);
+            else await changeArchive(project);
+            setNotice(projectLabel(project) + (project.archived
+                ? ' voltou para os projetos ativos.'
+                : ' foi arquivado. Você pode restaurá-lo em Arquivados.'));
+            setConfirming(null);
+            await fetchProjects();
         } catch (error) {
-            console.error('Error deleting project:', error);
-            alert('Erro ao excluir projeto.');
+            setActionError((error as Error).message);
+            setConfirming(null);
         } finally {
-            setLoading(false);
+            setSaving(false);
         }
-    };
-
-    const handleEditProject = (project: Project) => {
-        setProjectToEdit(project);
-        setShowCreateModal(true);
     };
 
     const handleAliasInputChange = (projectId: number, value: string) => {
@@ -251,15 +195,11 @@ const Projects: React.FC = () => {
         const sanitizedAlias = (aliasValue || '').trim();
         const aliasToSave = sanitizedAlias.length > 0 ? sanitizedAlias : null;
 
-        const { error } = await supabase
-            .from('acceptances')
-            .update({ company_alias: aliasToSave })
-            .eq('id', projectId);
-
-        if (error) {
-            console.error('Error updating company alias:', error);
-            alert('Erro ao atualizar alias da empresa.');
-            fetchProjects();
+        try {
+            await saveCompanyAlias(projectId, aliasToSave);
+        } catch {
+            await fetchProjects();
+            setActionError('Não foi possível confirmar o apelido. Confira a lista e tente novamente.');
             return;
         }
 
@@ -278,35 +218,100 @@ const Projects: React.FC = () => {
 
     return (
         <div className="space-y-8">
-            <PageHeading section="Operação" title="Projetos" description="Serviços e tarefas dos projetos ativos.">
-                <label className="c4-search">
-                    <Search size={17} />
-                    <input type="search" aria-label="Buscar empresa ou responsável" placeholder="Buscar empresa ou responsável"
-                        value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-                </label>
-                <button className="c4-primary" onClick={() => setShowCreateModal(true)}>
-                    <Plus size={17} />Novo Projeto
-                </button>
+            <PageHeading section="Execução" title="Projetos" description={<>
+                Selecione um serviço para abrir a ficha ou use “Ver tarefas” para abrir o quadro.{' '}
+                {canAccess(userRole, '/proposals/new') ? (
+                    <Link to="/proposals/new" className="underline font-semibold">Nova proposta</Link>
+                ) : canAccess(userRole, '/proposals') ? (
+                    <Link to="/proposals" className="underline font-semibold">Ver propostas</Link>
+                ) : 'Para iniciar um projeto, procure a gestão comercial.'}
+            </>}>
+                {canCreate && <div className="space-y-1">
+                    <button className="c4-secondary" aria-describedby="internal-scope" onClick={() => setCreating(true)}>
+                        <Plus size={17} />Projeto interno
+                    </button>
+                    <p id="internal-scope" className="text-xs text-[var(--muted)]">Sem contrato, cobrança, portal ou quadro.</p>
+                </div>}
             </PageHeading>
 
+            <div className="space-y-3">
+                <div role="group" aria-label="Origem do projeto" className="flex gap-x-5 flex-wrap border-b dark:border-neutral-700">
+                    {([['', 'Todos'], ['contract', 'Com contrato'], ['internal', 'Internos']] as const).map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={origin === value}
+                            className="border-b-2 border-transparent min-h-11 text-sm font-semibold"
+                            style={origin === value ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+                            onClick={() => updateQueue({ source: value, pending: '', item: '' })}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Situação dos projetos">
+                    <label className="c4-search">
+                        <Search size={17} />
+                        <input type="search" aria-label="Buscar empresa ou responsável" placeholder="Empresa, contrato ou responsável"
+                            value={searchTerm} onChange={e => updateQueue({ q: e.target.value, item: '' })} />
+                    </label>
+                    {canCreate && origin !== 'internal' && <button type="button" className="c4-secondary aria-pressed:underline" aria-pressed={pendingOnly}
+                        onClick={() => updateQueue({ pending: pendingOnly ? '' : '1', item: '' })}>
+                        {pendingOnly ? 'Exibir todos' : 'Sem vínculo ou responsável'}
+                    </button>}
+                    {[false, true].map(value => (
+                        <button key={String(value)} aria-pressed={value === archived}
+                            disabled={saving} className="c4-secondary" style={value === archived ? { boxShadow: 'inset 0 0 0 2px var(--ink)' } : undefined}
+                            onClick={() => { updateQueue({ archived: value ? '1' : '', item: '' }); setConfirming(null); setNotice(''); }}>
+                            {value ? 'Arquivados' : 'Ativos'}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            {creating && canCreate && <ManualProjectDialog project={typeof creating === 'object' ? creating : undefined} close={() => setCreating(false)}
+                created={(title, wasArchived) => {
+                    setCreating(false);
+                    updateQueue({ archived: wasArchived ? '1' : '', q: '', pending: '', item: '', source: origin === 'contract' ? 'internal' : origin });
+                    setNotice('Projeto interno confirmado · ' + title);
+                    void fetchProjects();
+                }} />}
+            {confirming && (
+                <dialog ref={confirmation} className="c4-panel p-6 text-sm space-y-4 max-w-md mx-auto my-auto backdrop:bg-black/50 dark:text-white"
+                    aria-label={confirming.archived ? 'Restaurar projeto' : 'Arquivar projeto'}
+                    onCancel={e => { if (saving) e.preventDefault(); else setConfirming(null); }}>
+                    <p>{confirming.archived ? 'Retornar' : 'Retirar'} <strong>{projectLabel(confirming)}</strong>
+                        {confirming.archived ? ' para a fila de trabalho?' : ' da fila de trabalho?'}
+                        {' '}{'title' in confirming ? 'O histórico deste projeto manual será preservado.' :
+                            'O contrato, as parcelas e o histórico permanecem iguais.'}</p>
+                    <div className="flex gap-2">
+                        <button className="c4-primary" disabled={saving} onClick={() => handleArchive(confirming)}>
+                            {saving ? 'Salvando…' : confirming.archived ? 'Confirmar restauração' : 'Confirmar arquivamento'}
+                        </button>
+                        <button className="c4-secondary" disabled={saving} onClick={() => setConfirming(null)}>Cancelar</button>
+                    </div>
+                </dialog>
+            )}
+            {notice && <p role="status" className="text-sm">{notice}</p>}
+            {actionError && <div role="alert" className="text-sm">{actionError}{' '}
+                <button className="underline" onClick={fetchProjects}>Atualizar lista</button>
+            </div>}
             {kanbanUnavailable && (
                 <div role="status" className="flex items-center justify-between gap-3 p-4 text-sm">
                     O projeto solicitado não está disponível entre os projetos ativos.
-                    <button className="underline" onClick={() => setKanbanUnavailable(false)}>Fechar</button>
+                    <button className="underline" onClick={() => closeBoard()}>Fechar</button>
                 </div>
             )}
-            {loadError ? (
+            {!loading && manualError && <p role="alert">Projetos manuais indisponíveis.{' '}
+                <button className="underline" onClick={fetchProjects}>Atualizar projetos</button></p>}
+            {!loading && loadError && (
                 <div role="alert" className="p-6 text-center">
-                    Não foi possível carregar os projetos.{' '}
+                    Não foi possível carregar os projetos de contrato.{' '}
                     <button className="underline" onClick={fetchProjects}>Tentar novamente</button>
                 </div>
-            ) : loading ? (
+            )}
+            {loading ? (
                 <div className="p-12 text-center text-slate-400">Carregando projetos...</div>
-            ) : projects.length === 0 ? (
-                <div className="p-12 text-center text-slate-400 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
+            ) : sortedProjects.length === 0 ? (loadError && origin !== 'internal') || (manualError && origin !== 'contract' && !pendingOnly) ? null : (
+                <div className="p-12 text-center text-[var(--muted)] bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
                     <Folder className="w-12 h-12 mb-4 mx-auto opacity-20" />
-                    <p>Nenhum projeto ativo encontrado.</p>
-                    <p className="text-xs mt-2">Certifique-se de que os contratos foram aceitos e marcados como 'Ativo'.</p>
+                    <p>{searchTerm ? 'Nenhum resultado para a busca.' : pendingOnly ? 'Nenhum contrato com essas pendências.' : archived
+                        ? 'Nenhum projeto arquivado.' : 'Nenhum projeto ativo encontrado.'}</p>
                 </div>
             ) : (
                 <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden">
@@ -344,25 +349,47 @@ const Projects: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-sm text-slate-600 dark:text-slate-300">
-                                {sortedProjects.map((project) => (
+                                {sortedProjects.map(project => 'title' in project ? (
+                                    <tr key={project.id} data-origin="manual">
+                                        <td data-label="Empresa" className="p-5">
+                                            <strong>{project.company_name}</strong>
+                                            <p className="mt-1 break-words">{project.title}</p>
+                                        </td>
+                                        <td data-label="Responsável" className="p-5">
+                                            {project.responsible_name}
+                                            {canCreate && <button className="block underline text-xs mt-1" disabled={saving}
+                                                onClick={() => setCreating(project)}>Trocar responsável</button>}
+                                        </td>
+                                        <td data-label="Início" className="p-5">{new Date(project.created_at).toLocaleDateString('pt-BR')}</td>
+                                        <td data-label="Origem" className="p-5">Projeto interno · sem contrato</td>
+                                        <td data-label="Ações" className="p-5 text-center">
+                                            <button className="c4-secondary" disabled={saving}
+                                                aria-label={(archived ? 'Restaurar ' : 'Arquivar ') + projectLabel(project)}
+                                                onClick={() => { setConfirming(project); setNotice(''); setActionError(''); }}>
+                                                {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                                                {archived ? 'Restaurar' : 'Arquivar'}
+                                            </button>
+                                        </td>
+                                        <td data-label="Tarefas" className="p-5 text-center">Sem quadro</td>
+                                    </tr>
+                                ) : (
                                     <tr key={project.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
                                         <td data-label="Empresa" className="p-5">
-                                            <button
-                                                className="text-left font-bold text-slate-800 dark:text-white cursor-pointer hover:text-brand-coral transition-colors"
-                                                onClick={() => setSelectedProjectForKanban(project)}
-                                            >
-                                                {project.company_display_name}
-                                            </button>
+                                            <strong className="block text-slate-800 dark:text-white">{project.company_display_name}</strong>
+                                            <span className="text-xs font-semibold">Contrato #{project.id}</span>
+                                            <p className="text-xs text-[var(--muted)]">{project.services.length === 1 ? '1 serviço' : project.services.length + ' serviços'}</p>
                                             <div className="mt-2">
                                                 <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">
                                                     Apelido
                                                 </label>
                                                 <input
-                                                    type="text"
+                                                    type="text" maxLength={160}
+                                                    disabled={archived || saving}
+                                                    onFocus={e => { e.currentTarget.dataset.initial = e.currentTarget.value; }}
                                                     value={project.company_alias || ''}
                                                     onChange={(e) => handleAliasInputChange(project.id, e.target.value)}
-                                                    onBlur={(e) => handleAliasBlur(project.id, project.company_name, e.target.value)}
-                                                    aria-label={`Apelido de ${project.company_name}`}
+                                                    onBlur={(e) => e.currentTarget.dataset.initial !== e.currentTarget.value && handleAliasBlur(project.id, project.company_name, e.target.value)}
+                                                    aria-label={`Apelido de ${project.company_name} · Contrato #${project.id}`}
                                                     placeholder="Apelido do projeto"
                                                     className="w-full max-w-sm px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-neutral-900 text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:border-brand-coral outline-none transition-colors"
                                                 />
@@ -371,8 +398,29 @@ const Projects: React.FC = () => {
                                         <td data-label="Responsável" className="p-5">
                                             <div className="flex items-center gap-2">
                                                 <User className="w-4 h-4 text-slate-300" />
-                                                {project.responsible_name}
+                                                {project.staff_name || 'Sem responsável da equipe'}
                                             </div>
+                                            {project.responsible_name && <p className="mt-1 text-xs">Contato · {project.responsible_name}</p>}
+                                            {canCreate && !archived && <select aria-label={`Responsável interno do contrato ${project.id} · ${project.company_display_name}`}
+                                                className="mt-2 max-w-48 rounded border p-2 text-xs dark:bg-neutral-900"
+                                                disabled={saving || !owners.length} value={project.staff_id ?? ''}
+                                                onChange={async event => {
+                                                    const id = event.target.value;
+                                                    if (!id || !window.confirm('Atribuir ' + projectLabel(project) + ' e suas entregas ao responsável escolhido?')) return;
+                                                    setNotice('');
+                                                    setSaving(true);
+                                                    setActionError('');
+                                                    try {
+                                                        const update = await assignContractOwner(project, id);
+                                                        setProjects(rows => rows.map(row => row.id === project.id ? { ...row, ...update } : row));
+                                                        setNotice('Responsável atualizado · ' + projectLabel(project));
+                                                    } catch (error) {
+                                                        setActionError((error as Error).message);
+                                                    } finally { setSaving(false); }
+                                                }}>
+                                                <option value="" disabled>Escolher responsável</option>
+                                                {owners.map(o => <option key={o.id} value={o.id}>{o.name} · {o.email}</option>)}
+                                            </select>}
                                         </td>
                                         <td data-label="Início" className="p-5">
                                             <div className="flex items-center gap-2">
@@ -383,26 +431,32 @@ const Projects: React.FC = () => {
                                         <td data-label="Serviços" className="p-5">
                                             <div className="flex flex-wrap gap-2">
                                                 {project.services && project.services.length > 0 ? (
-                                                    project.services.map((service: any, index: number) => {
+                                                    project.services.map((service, index) => {
                                                         const serviceId = typeof service === 'string' ? service : service?.id;
-                                                        const route = getServiceRoute(serviceId, project.id);
-                                                        if (!route) {
+                                                        const delivery = project.deliveries?.find(d => d.item_number === index + 1 && d.service_id === serviceId);
+                                                        const repeated = project.services.filter(s => (typeof s === 'string' ? s : s?.id) === serviceId).length > 1;
+                                                        const label = serviceLabel(serviceId) + (repeated ? ' · Item ' + (index + 1) : '');
+                                                        const route = !delivery && (repeated || project.deliveries) ? null :
+                                                            serviceRoute(serviceId, project.id, delivery?.id);
+                                                        if (!route || archived) {
                                                             return (
                                                                 <span key={index} className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
                                                                     {getServiceIcon(serviceId)}
-                                                                    {service?.name || serviceId || 'Serviço'}
+                                                                    {(typeof service === 'object' && service?.name) || serviceId || 'Serviço'}
                                                                 </span>
                                                             );
                                                         }
                                                         return (
                                                             <button
                                                                 key={index}
-                                                                onClick={() => navigate(route)}
+                                                                id={`service-${project.id}-${index + 1}`}
+                                                                aria-label={label + ' · ' + projectLabel(project)}
+                                                                onClick={() => openService(route, project.id + '-' + (index + 1))}
                                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-c4 bg-slate-100 dark:bg-neutral-800 hover:bg-white dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-800 hover:border-brand-coral dark:hover:border-brand-coral transition-all text-xs font-medium group"
-                                                                title={getServiceLabel(serviceId)}
+                                                                title={label}
                                                             >
                                                                 {getServiceIcon(serviceId)}
-                                                                <span>{getServiceLabel(serviceId)}</span>
+                                                                <span>{label}</span>
                                                                 <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-brand-coral" />
                                                             </button>
                                                         );
@@ -418,28 +472,37 @@ const Projects: React.FC = () => {
                                                     onClick={() => setCredentialProject(project)}
                                                     className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg text-neutral-400 hover:text-brand-coral transition-colors"
                                                     title="Dados de Acesso"
+                                                    aria-label={'Dados de acesso · ' + projectLabel(project)}
                                                 >
                                                     <KeyRound size={16} />
                                                 </button>
                                                 <button
-                                                    onClick={() => handleEditProject(project)}
-                                                    className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
-                                                    title="Editar Alias no Modal"
+                                                    disabled={saving}
+                                                    onClick={() => { setConfirming(project); setNotice(''); setActionError(''); }}
+                                                    className="inline-flex items-center gap-1 p-2 text-xs font-semibold hover:text-brand-coral"
+                                                    aria-label={(archived ? 'Restaurar ' : 'Arquivar ') + projectLabel(project)}
                                                 >
-                                                    <Edit size={16} />
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDeleteProject(project)}
-                                                    className="p-2 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg text-neutral-400 hover:text-red-500 transition-colors"
-                                                    title="Excluir Projeto"
-                                                >
-                                                    <Trash2 size={16} />
+                                                    {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                                                    {archived ? 'Restaurar' : 'Arquivar'}
                                                 </button>
                                             </div>
+                                            {canCreate && !project.contact_id && (
+                                                <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                                                    Portal sem vínculo · Contrato {project.id}. Confirme a titularidade antes de liberar o acesso.
+                                                </p>
+                                            )}
+                                            {canCreate && project.invitation && (
+                                                <ProjectInvitation key={project.invitation.version} project={project}
+                                                    refresh={fetchProjects} onReceipt={receipt => setProjects(rows =>
+                                                        rows.map(row => row.id === receipt.id &&
+                                                            row.invitation?.version === project.invitation?.version
+                                                            ? { ...row, invitation: receipt } : row))} />
+                                            )}
                                         </td>
                                         <td data-label="Tarefas" className="p-5 text-center">
                                             <button
-                                                onClick={() => setSelectedProjectForKanban(project)}
+                                                disabled={archived} aria-label={'Ver tarefas · ' + projectLabel(project)}
+                                                onClick={() => updateQueue({ kanban: String(project.id), item: '', from: '' })}
                                                 className="inline-flex items-center gap-2 px-4 py-2 bg-brand-coral/10 hover:bg-brand-coral/20 text-brand-coral rounded-lg transition-all font-bold text-xs"
                                             >
                                                 <LayoutDashboard size={16} />
@@ -456,22 +519,8 @@ const Projects: React.FC = () => {
             <KanbanBoardModal
                 key={selectedProjectForKanban?.id}
                 isOpen={!!selectedProjectForKanban}
-                onClose={() => setSelectedProjectForKanban(null)}
+                onClose={closeBoard}
                 project={selectedProjectForKanban}
-            />
-
-            <CreateProjectModal
-                isOpen={showCreateModal}
-                onClose={() => {
-                    setShowCreateModal(false);
-                    setProjectToEdit(undefined);
-                }}
-                projectToEdit={projectToEdit}
-                onProjectCreated={() => {
-                    fetchProjects();
-                    setShowCreateModal(false);
-                    setProjectToEdit(undefined);
-                }}
             />
 
             {credentialProject && (
@@ -479,7 +528,7 @@ const Projects: React.FC = () => {
                     isOpen={!!credentialProject}
                     onClose={() => setCredentialProject(null)}
                     projectId={credentialProject.id}
-                    companyName={credentialProject.company_display_name}
+                    companyName={projectLabel(credentialProject)}
                 />
             )}
         </div>

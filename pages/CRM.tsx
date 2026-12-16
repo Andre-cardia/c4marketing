@@ -1,7 +1,14 @@
+import {
+    addLeadActivity, addLeadFollowup, completeLeadFollowup, persistLead, readCRMBoard, readLeadDetails,
+} from '../modules/comercial/public';
+import PipelineFilters, { emptyFilters } from '../components/crm/PipelineFilters';
+import { LeadList, LeadNavigation, LeadPanel, LeadSections, useCompactCRM } from '../components/crm/CompactCRM';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { compositionKey, readComposition } from '../lib/commercialSession';
 import PageHeading from '../components/PageHeading';
 import BookingModal from '../components/projects/BookingModal';
 import { canAccess } from '../lib/navigation';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertTriangle,
     Building,
@@ -9,28 +16,23 @@ import {
     CheckCircle,
     Clock,
     FileText,
-    Filter,
     Mail,
     MapPin,
     MessageSquare,
     Phone,
     Plus,
     RefreshCw,
-    Search,
     User,
     X,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
 import { useUserRole } from '../lib/UserRoleContext';
 import {
     CRM_STAGE_STYLES,
     CRMActivity,
-    CRMFollowup,
     CRMLead,
     CRMLeadFormState,
     CRMProposalOption,
     CRMStage,
-    CRMStageHistory,
     CRMUser,
     createEmptyLeadForm,
     formatCRMDate,
@@ -44,8 +46,8 @@ import {
 } from '../lib/crm';
 
 const CRM: React.FC = () => {
-    const { userRole, loading: roleLoading } = useUserRole();
-    const isReadOnly = false;
+    const { userRole, profileId: currentUserId, loading: roleLoading } = useUserRole();
+    const isReadOnly = !canAccess(userRole, '/crm') || !currentUserId;
 
     const [loading, setLoading] = useState(true);
     const [loadingDetails, setLoadingDetails] = useState(false);
@@ -56,28 +58,60 @@ const CRM: React.FC = () => {
     const [leads, setLeads] = useState<CRMLead[]>([]);
     const [users, setUsers] = useState<CRMUser[]>([]);
     const [proposals, setProposals] = useState<CRMProposalOption[]>([]);
-    const [activities, setActivities] = useState<CRMActivity[]>([]);
-    const [followups, setFollowups] = useState<CRMFollowup[]>([]);
-    const [stageHistory, setStageHistory] = useState<CRMStageHistory[]>([]);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const selectedLeadId = searchParams.getAll('lead_id').length > 1 ? '' : searchParams.get('lead_id');
+    const compact = useCompactCRM();
+    const inDetail = compact && selectedLeadId !== null;
+    const [panel, setPanel] = useState<LeadPanel>('actions');
+    const [addingFollowup, setAddingFollowup] = useState(false);
+    const proposalPicker = useRef<HTMLSelectElement>(null);
+    const region = useRef<HTMLDivElement>(null);
+    const previousCard = useRef<string | null>(null);
+    const backToBoard = () => {
+        if (location.state?.fromCRMPipeline) {
+            navigate(-1);
+            return;
+        }
+        const params = new URLSearchParams(searchParams);
+        params.delete('lead_id');
+        setSearchParams(params, { replace: true });
+    };
+    const selectLead = (id: string, replace = false) => {
+        const params = new URLSearchParams(searchParams);
+        params.set('lead_id', id);
+        setSearchParams(params, { replace, state: compact && !inDetail ? { fromCRMPipeline: true } : null });
+    };
+    const [details, setDetails] = useState<NonNullable<Awaited<ReturnType<typeof readLeadDetails>>>>();
+    const [detailsError, setDetailsError] = useState('');
+    const [detailRevision, setDetailRevision] = useState(0);
+    const refreshDetails = () => setDetailRevision(value => value + 1);
+    const selectedLead = details?.lead.id === selectedLeadId ? details.lead : null;
+    const origin = location.state?.chatOrigin;
+    const fromChat = origin?.profileId === currentUserId && origin?.leadId === selectedLeadId
+        && typeof origin?.conversationId === 'string' && !!origin.conversationId;
+    const activities = selectedLead ? details!.activities : [];
+    const followups = selectedLead ? details!.followups : [];
+    // A consulta já ordena por vencimento. Concluídas e canceladas não são próximas ações.
+    const pending = followups.filter(item => item.status === 'pending');
+    const orderedFollowups = compact ? [...pending, ...followups.filter(item => item.status !== 'pending')] : followups;
+    const stageHistory = selectedLead ? details!.history : [];
+    const listRequest = useRef(0);
+    const selection = useRef(0);
     const [showAgenda,setShowAgenda] = useState(false);
-    const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
-    const [currentUserId, setCurrentUserId] = useState<string | null>(null);
     const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
     const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
     const [showLeadModal, setShowLeadModal] = useState(false);
-    const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
+    const [blockedLeads, setBlockedLeads] = useState(new Set<string>());
+    const canEdit = (lead: CRMLead) => !isReadOnly && !blockedLeads.has(lead.id) && !!lead.updated_at;
+    const [editingLead, setEditingLead] = useState<CRMLead | null>(null);
+    const editingLeadId = editingLead?.id;
+    const editor = useRef(0);
     const [leadForm, setLeadForm] = useState<CRMLeadFormState>(createEmptyLeadForm());
     const [formError, setFormError] = useState<string | null>(null);
     const [pageError, setPageError] = useState<string | null>(null);
-    const [filters, setFilters] = useState({
-        search: '',
-        owner: '',
-        stage: '',
-        source: '',
-        temperature: '',
-        dateFrom: '',
-        dateTo: '',
-    });
+    const [filters, setFilters] = useState(emptyFilters);
     const [activityDraft, setActivityDraft] = useState({
         activity_type: 'note' as CRMActivity['activity_type'],
         summary: '',
@@ -90,21 +124,73 @@ const CRM: React.FC = () => {
     });
 
     useEffect(() => {
-        if (!roleLoading) {
-            fetchInitialData();
-        }
-    }, [roleLoading]);
+        if (!roleLoading && !isReadOnly) void fetchInitialData();
+        return () => { ++listRequest.current; };
+    }, [roleLoading, isReadOnly]);
 
     useEffect(() => {
+        if (!compact && selectedLeadId === null && !loading && !pageError && leads.length) selectLead(leads[0].id, true);
+    }, [compact, selectedLeadId, leads, loading, pageError]);
+
+    useLayoutEffect(() => {
+        if (!compact || loading || !region.current) return;
+        const card = selectedLeadId === null && previousCard.current
+            ? region.current.querySelector<HTMLButtonElement>(`[data-lead="${CSS.escape(previousCard.current)}"]`) : null;
+        const target = card || region.current.querySelector<HTMLElement>('.crm-return button, .c4-heading button') || region.current;
+        target.focus({ preventScroll: true });
+        (card || region.current).scrollIntoView({ block: card ? 'nearest' : 'start' });
+        previousCard.current = selectedLeadId;
+    }, [compact, selectedLeadId, loading]);
+
+    useLayoutEffect(() => {
+        ++selection.current;
+        ++editor.current;
+        setPanel('actions');
+        setAddingFollowup(false);
+        setEditingLead(null);
+        setShowAgenda(false);
+        setShowLeadModal(false);
+        setSavingActivity(false);
+        setSavingFollowup(false);
+        setSavingLead(false);
+        setActivityDraft({ activity_type: 'note', summary: '', content: '' });
+        setFollowupDraft({ title: '', due_at: '', owner_user_id: '' });
+        return () => { ++selection.current; ++editor.current; };
+    }, [selectedLeadId]);
+
+    useLayoutEffect(() => {
+        let current = true;
+        setDetails(undefined);
+        setDetailsError('');
+        setLoadingDetails(false);
+        if (loading || pageError || selectedLeadId === null || isReadOnly) return;
         if (!selectedLeadId) {
-            setActivities([]);
-            setFollowups([]);
-            setStageHistory([]);
+            setDetailsError('Oportunidade indisponível.');
             return;
         }
-
-        fetchLeadDetails(selectedLeadId);
-    }, [selectedLeadId]);
+        setLoadingDetails(true);
+        setBlockedLeads(ids => new Set(ids).add(selectedLeadId));
+        void readLeadDetails(selectedLeadId, proposals).then(result => {
+            if (!current) return;
+            if (!result) {
+                setLeads(rows => rows.filter(row => row.id !== selectedLeadId));
+                setDetailsError('Oportunidade indisponível ou sem acesso aos detalhes.');
+                return;
+            }
+            setLeads(rows => rows.map(row => row.id === selectedLeadId ? result.lead : row));
+            setBlockedLeads(ids => {
+                const next = new Set(ids);
+                next.delete(selectedLeadId);
+                return next;
+            });
+            setDetails(result);
+        }).catch(() => {
+            if (current) setDetailsError('Oportunidade indisponível ou sem acesso aos detalhes.');
+        }).finally(() => {
+            if (current) setLoadingDetails(false);
+        });
+        return () => { current = false; };
+    }, [selectedLeadId, loading, pageError, detailRevision, isReadOnly, proposals]);
 
     const stagesById = useMemo(() => {
         return new Map(stages.map((stage) => [stage.id, stage]));
@@ -118,14 +204,9 @@ const CRM: React.FC = () => {
         return new Map(proposals.map((proposal) => [proposal.id, proposal]));
     }, [proposals]);
 
-    const selectedLead = useMemo(
-        () => leads.find((lead) => lead.id === selectedLeadId) || null,
-        [leads, selectedLeadId]
-    );
-
     const selectedProposal = useMemo(
-        () => (selectedLead?.proposal_id ? proposalsById.get(selectedLead.proposal_id) || null : null),
-        [proposalsById, selectedLead]
+        () => (selectedLead?.proposal_id ? proposalsById.get(selectedLead.proposal_id) || details?.linkedProposal || null : null),
+        [proposalsById, selectedLead, details]
     );
 
     const filteredLeads = useMemo(() => {
@@ -178,61 +259,30 @@ const CRM: React.FC = () => {
     }, [filteredLeads, stages]);
 
     const fetchInitialData = async () => {
+        const request = ++listRequest.current;
         setLoading(true);
         setPageError(null);
 
         try {
-            const [{ data: authData }, stagesResp, leadsResp, usersResp, proposalsResp] = await Promise.all([
-                supabase.auth.getUser(),
-                supabase.from('crm_pipeline_stages').select('*').order('position', { ascending: true }),
-                supabase
-                    .from('crm_leads')
-                    .select('*')
-                    .is('archived_at', null)
-                    .order('opened_at', { ascending: false }),
-                supabase
-                    .from('app_users')
-                    .select('id, full_name, name, email, role')
-                    .in('role', ['admin', 'gestor', 'comercial', 'leitor'])
-                    .order('email', { ascending: true }),
-                supabase
-                    .from('proposals')
-                    .select('id, slug, company_name')
-                    .order('created_at', { ascending: false })
-                    .limit(200),
-            ]);
-
-            if (stagesResp.error) throw stagesResp.error;
-            if (leadsResp.error) throw leadsResp.error;
-            if (usersResp.error) throw usersResp.error;
-            if (proposalsResp.error) throw proposalsResp.error;
-
-            const nextStages = (stagesResp.data || []) as CRMStage[];
-            const nextLeads = (leadsResp.data || []) as CRMLead[];
-            const nextUsers = (usersResp.data || []) as CRMUser[];
-            const nextProposals = (proposalsResp.data || []) as CRMProposalOption[];
-            const currentUserEmail = (authData.user?.email || '').trim().toLowerCase();
-            const currentAppUser = nextUsers.find(
-                (user) => (user.email || '').trim().toLowerCase() === currentUserEmail
-            );
-
-            setStages(nextStages);
-            setLeads(nextLeads);
-            setUsers(nextUsers);
-            setProposals(nextProposals);
-            setCurrentUserId(currentAppUser?.id ?? null);
-
-            setSelectedLeadId((current) => {
-                if (current && nextLeads.some((lead) => lead.id === current)) return current;
-                return nextLeads[0]?.id || null;
-            });
-        } catch (error: any) {
-            console.error('Erro ao carregar CRM:', error);
-            setPageError(error.message || 'Não foi possível carregar o CRM.');
+            const board = await readCRMBoard();
+            if (request !== listRequest.current) return;
+            setStages(board.stages);
+            setLeads(board.leads);
+            setUsers(board.users);
+            setProposals(board.proposals);
+            setBlockedLeads(new Set());
+            refreshDetails();
+        } catch {
+            if (request !== listRequest.current) return;
+            setLeads([]);
+            setPageError('CRM indisponível. Atualize para consultar a oportunidade novamente.');
         } finally {
-            setLoading(false);
+            if (request === listRequest.current) setLoading(false);
         }
     };
+
+    const composition = useMemo(() => selectedLead && currentUserId && canAccess(userRole, '/proposals/new')
+        ? readComposition(compositionKey(currentUserId, selectedLead.id)) : null, [selectedLead, currentUserId, userRole]);
 
     if (!roleLoading && !canAccess(userRole, '/crm')) {
         return (
@@ -242,52 +292,21 @@ const CRM: React.FC = () => {
         );
     }
 
-    const fetchLeadDetails = async (leadId: string) => {
-        setLoadingDetails(true);
-
-        try {
-            const [activitiesResp, followupsResp, historyResp] = await Promise.all([
-                supabase
-                    .from('crm_lead_activities')
-                    .select('*')
-                    .eq('lead_id', leadId)
-                    .order('created_at', { ascending: false }),
-                supabase
-                    .from('crm_followups')
-                    .select('*')
-                    .eq('lead_id', leadId)
-                    .order('due_at', { ascending: true }),
-                supabase
-                    .from('crm_lead_stage_history')
-                    .select('*')
-                    .eq('lead_id', leadId)
-                    .order('moved_at', { ascending: false }),
-            ]);
-
-            if (activitiesResp.error) throw activitiesResp.error;
-            if (followupsResp.error) throw followupsResp.error;
-            if (historyResp.error) throw historyResp.error;
-
-            setActivities((activitiesResp.data || []) as CRMActivity[]);
-            setFollowups((followupsResp.data || []) as CRMFollowup[]);
-            setStageHistory((historyResp.data || []) as CRMStageHistory[]);
-        } catch (error) {
-            console.error('Erro ao carregar detalhe do lead:', error);
-        } finally {
-            setLoadingDetails(false);
-        }
-    };
-
     const openNewLeadModal = () => {
         const defaultStageId = stages[0]?.id || '';
-        setEditingLeadId(null);
+        ++editor.current;
+        setSavingLead(false);
+        setEditingLead(null);
         setFormError(null);
         setLeadForm(createEmptyLeadForm(defaultStageId));
         setShowLeadModal(true);
     };
 
     const openEditLeadModal = (lead: CRMLead, forcedStageId?: string) => {
-        setEditingLeadId(lead.id);
+        if (!canEdit(lead)) return;
+        ++editor.current;
+        setSavingLead(false);
+        setEditingLead(lead);
         setFormError(null);
         setLeadForm({
             name: lead.name,
@@ -311,7 +330,9 @@ const CRM: React.FC = () => {
 
     const closeLeadModal = () => {
         setShowLeadModal(false);
-        setEditingLeadId(null);
+        ++editor.current;
+        setSavingLead(false);
+        setEditingLead(null);
         setFormError(null);
         setLeadForm(createEmptyLeadForm(stages[0]?.id || ''));
     };
@@ -319,7 +340,7 @@ const CRM: React.FC = () => {
     const saveLead = async (event: React.FormEvent) => {
         event.preventDefault();
 
-        if (isReadOnly) return;
+        if (isReadOnly || savingLead || (editingLead && !canEdit(editingLead))) return;
 
         if (!leadForm.name.trim() || !leadForm.company_name.trim() || !leadForm.whatsapp.trim()) {
             setFormError('Nome, empresa e WhatsApp são obrigatórios.');
@@ -363,6 +384,7 @@ const CRM: React.FC = () => {
             if (!shouldContinue) return;
         }
 
+        const scope = editor.current;
         setSavingLead(true);
         setFormError(null);
 
@@ -387,39 +409,21 @@ const CRM: React.FC = () => {
         };
 
         try {
-            if (editingLeadId) {
-                const { error } = await supabase
-                    .from('crm_leads')
-                    .update(payload)
-                    .eq('id', editingLeadId);
-
-                if (error) throw error;
-            } else {
-                const { data, error } = await supabase
-                    .from('crm_leads')
-                    .insert({
-                        ...payload,
-                        created_by: currentUserId,
-                    })
-                    .select('id')
-                    .single();
-
-                if (error) throw error;
-                setSelectedLeadId(data?.id || null);
-            }
-
-            await fetchInitialData();
+            const id = await persistLead(editingLead, payload);
+            if (editor.current !== scope) return;
+            if (!editingLead) selectLead(id);
             closeLeadModal();
+            await fetchInitialData();
         } catch (error: any) {
-            console.error('Erro ao salvar lead:', error);
+            if (editor.current !== scope) return;
             setFormError(error.message || 'Não foi possível salvar o lead.');
         } finally {
-            setSavingLead(false);
+            if (editor.current === scope) setSavingLead(false);
         }
     };
 
     const moveLeadToStage = async (lead: CRMLead, targetStageId: string) => {
-        if (isReadOnly || lead.stage_id === targetStageId) return;
+        if (!canEdit(lead) || lead.stage_id === targetStageId) return;
 
         const targetStage = stagesById.get(targetStageId);
         if (!targetStage) return;
@@ -431,16 +435,7 @@ const CRM: React.FC = () => {
         }
 
         try {
-            const { error } = await supabase
-                .from('crm_leads')
-                .update({
-                    stage_id: targetStageId,
-                    updated_by: currentUserId,
-                })
-                .eq('id', lead.id);
-
-            if (error) throw error;
-
+            await persistLead(lead, { stage_id: targetStageId, updated_by: currentUserId });
             await fetchInitialData();
         } catch (error) {
             console.error('Erro ao mover lead:', error);
@@ -457,33 +452,31 @@ const CRM: React.FC = () => {
             return;
         }
 
+        const scope = selection.current;
         setSavingActivity(true);
 
         try {
-            const { error } = await supabase
-                .from('crm_lead_activities')
-                .insert({
-                    lead_id: selectedLeadId,
-                    activity_type: activityDraft.activity_type,
-                    summary: activityDraft.summary.trim(),
-                    content: activityDraft.content.trim() || null,
-                    created_by: currentUserId,
-                });
-
-            if (error) throw error;
-
+            await addLeadActivity({
+                lead_id: selectedLeadId,
+                activity_type: activityDraft.activity_type,
+                summary: activityDraft.summary.trim(),
+                content: activityDraft.content.trim() || null,
+                created_by: currentUserId,
+            });
+            if (selection.current !== scope) return;
             setActivityDraft({
                 activity_type: 'note',
                 summary: '',
                 content: '',
             });
 
-            await Promise.all([fetchLeadDetails(selectedLeadId), fetchInitialData()]);
+            await fetchInitialData();
         } catch (error) {
+            if (selection.current !== scope) return;
             console.error('Erro ao criar atividade:', error);
             alert('Não foi possível registrar a atividade.');
         } finally {
-            setSavingActivity(false);
+            if (selection.current === scope) setSavingActivity(false);
         }
     };
 
@@ -496,51 +489,45 @@ const CRM: React.FC = () => {
             return;
         }
 
+        const scope = selection.current;
         setSavingFollowup(true);
 
         try {
-            const { error } = await supabase
-                .from('crm_followups')
-                .insert({
-                    lead_id: selectedLeadId,
-                    owner_user_id: followupDraft.owner_user_id || selectedLead?.owner_user_id || currentUserId,
-                    title: followupDraft.title.trim(),
-                    due_at: new Date(followupDraft.due_at).toISOString(),
-                    created_by: currentUserId,
-                });
-
-            if (error) throw error;
-
+            await addLeadFollowup({
+                lead_id: selectedLeadId,
+                owner_user_id: followupDraft.owner_user_id || selectedLead?.owner_user_id || currentUserId,
+                title: followupDraft.title.trim(),
+                due_at: new Date(followupDraft.due_at).toISOString(),
+                created_by: currentUserId,
+            });
+            if (selection.current !== scope) return;
+            setAddingFollowup(false);
             setFollowupDraft({
                 title: '',
                 due_at: '',
                 owner_user_id: selectedLead?.owner_user_id || '',
             });
 
-            await fetchLeadDetails(selectedLeadId);
+            refreshDetails();
         } catch (error) {
+            if (selection.current !== scope) return;
             console.error('Erro ao criar follow-up:', error);
             alert('Não foi possível criar o follow-up.');
         } finally {
-            setSavingFollowup(false);
+            if (selection.current === scope) setSavingFollowup(false);
         }
     };
 
     const completeFollowup = async (followupId: string) => {
-        if (isReadOnly) return;
+        if (isReadOnly || !selectedLead) return;
+        const scope = selection.current;
 
         try {
-            const { error } = await supabase
-                .from('crm_followups')
-                .update({
-                    status: 'completed',
-                    completed_at: new Date().toISOString(),
-                })
-                .eq('id', followupId);
-
-            if (error) throw error;
-            if (selectedLeadId) await fetchLeadDetails(selectedLeadId);
+            await completeLeadFollowup(selectedLead.id, followupId);
+            if (selection.current !== scope) return;
+            refreshDetails();
         } catch (error) {
+            if (selection.current !== scope) return;
             console.error('Erro ao concluir follow-up:', error);
             alert('Não foi possível concluir o follow-up.');
         }
@@ -554,8 +541,34 @@ const CRM: React.FC = () => {
         );
     }
 
+    const proposalActions = selectedLead && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-2 text-sm">
+                    {selectedProposal ? (
+                        <a className="font-semibold underline" href={'/p/' + encodeURIComponent(selectedProposal.slug)}
+                            target="_blank" rel="noreferrer">Abrir proposta #{selectedProposal.id}</a>
+                    ) : selectedLead.proposal_id && <span>Proposta #{selectedLead.proposal_id} indisponível.</span>}
+                    {canEdit(selectedLead) && !selectedLead.acceptance_id && <>
+                        {composition && (!selectedLead.proposal_id || composition.pending) && (
+                            <Link className="c4-secondary" to={'/proposals/new?' + new URLSearchParams({ lead_id: selectedLead.id })}
+                                state={fromChat ? { chatOrigin: origin } : undefined}>
+                                {composition.pending ? 'Conferir vínculo' : composition.draft ? 'Retomar proposta' : 'Nova proposta'}
+                            </Link>
+                        )}
+                        <button className="font-semibold underline min-h-11" onClick={() => {
+                            openEditLeadModal(selectedLead);
+                            requestAnimationFrame(() => proposalPicker.current?.focus());
+                        }}>{selectedLead.proposal_id ? 'Alterar vínculo' : 'Vincular proposta existente'}</button>
+                    </>}
+                </div>;
+    const conversation = fromChat && selectedLeadId && (
+        <Link className="font-semibold underline text-sm" aria-label="Voltar à conversa" to={'/crm-chat?' + new URLSearchParams({
+            conversation_id: origin.conversationId, lead_id: selectedLeadId,
+        })}>{compact ? 'Conversa' : 'Voltar à conversa'}</Link>
+    );
+
     return (
-        <div className="space-y-4">
+        <div className={compact ? "crm-compact space-y-4 scroll-mt-5" : "space-y-4"}
+            ref={region}>
+            {inDetail ? <LeadNavigation onBack={backToBoard} onRefresh={fetchInitialData} conversation={conversation} /> :
             <PageHeading section="CRM" title="Pipeline comercial">
                 <button onClick={fetchInitialData} className="c4-secondary">
                     <RefreshCw size={16} />Atualizar
@@ -565,15 +578,22 @@ const CRM: React.FC = () => {
                         <Plus size={17} />Novo lead
                     </button>
                 )}
-            </PageHeading>
+            </PageHeading>}
 
+            {!compact && conversation}
+            {detailsError && (
+                <p role="alert" className="p-3 text-red-600">{detailsError}{' '}
+                    <button className="underline" onClick={refreshDetails}>Tentar novamente</button>
+                </p>
+            )}
             {pageError && (
                 <div className="rounded-c4 border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-[13px]">
                     {pageError}
                 </div>
             )}
 
-            <section className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+            {!inDetail && <>
+            <section className={compact ? 'crm-totals c4-panel grid grid-cols-4' : 'grid gap-3 grid-cols-2 lg:grid-cols-4'}>
                 <div className="c4-panel p-4 xl:p-5">
                     <p className="text-sm font-semibold">Total</p>
                     <p className="text-3xl leading-none font-extrabold text-neutral-900 dark:text-white mt-2">{summary.total}</p>
@@ -596,107 +616,9 @@ const CRM: React.FC = () => {
                 </div>
             </section>
 
-            <section className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 shadow-sm space-y-2.5">
-                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-neutral-400 font-bold">
-                    <Filter size={12} />
-                    Filtros
-                </div>
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-                    <label className="relative">
-                        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-                        <input
-                            value={filters.search}
-                            onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
-                            placeholder="Buscar por nome, empresa ou contato"
-                            className="h-9 w-full pl-8 pr-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                        />
-                    </label>
+            <PipelineFilters compact={compact} filters={filters} onChange={setFilters} stages={stages} users={users} />
 
-                    <select
-                        value={filters.owner}
-                        onChange={(event) => setFilters((current) => ({ ...current, owner: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    >
-                        <option value="">Todos os responsáveis</option>
-                        {users.map((user) => (
-                            <option key={user.id} value={user.id}>
-                                {getCRMUserLabel(user)}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        value={filters.stage}
-                        onChange={(event) => setFilters((current) => ({ ...current, stage: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    >
-                        <option value="">Todos os estágios</option>
-                        {stages.map((stage) => (
-                            <option key={stage.id} value={stage.id}>
-                                {stage.name}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        value={filters.source}
-                        onChange={(event) => setFilters((current) => ({ ...current, source: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    >
-                        <option value="">Todas as origens</option>
-                        <option value="indicacao">Indicação</option>
-                        <option value="trafego_pago">Tráfego pago</option>
-                        <option value="organico">Orgânico</option>
-                        <option value="prospeccao">Prospecção</option>
-                        <option value="site">Site</option>
-                        <option value="evento">Evento</option>
-                        <option value="outro">Outro</option>
-                    </select>
-
-                    <select
-                        value={filters.temperature}
-                        onChange={(event) => setFilters((current) => ({ ...current, temperature: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    >
-                        <option value="">Todas as temperaturas</option>
-                        <option value="frio">Frio</option>
-                        <option value="morno">Morno</option>
-                        <option value="quente">Quente</option>
-                    </select>
-
-                    <input
-                        type="date"
-                        value={filters.dateFrom}
-                        onChange={(event) => setFilters((current) => ({ ...current, dateFrom: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    />
-
-                    <input
-                        type="date"
-                        value={filters.dateTo}
-                        onChange={(event) => setFilters((current) => ({ ...current, dateTo: event.target.value }))}
-                        className="h-9 w-full px-3 text-[11px] rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
-                    />
-
-                    <button
-                        onClick={() =>
-                            setFilters({
-                                search: '',
-                                owner: '',
-                                stage: '',
-                                source: '',
-                                temperature: '',
-                                dateFrom: '',
-                                dateTo: '',
-                            })
-                        }
-                        className="h-9 px-3 rounded-c4 border border-dashed border-neutral-300 dark:border-neutral-700 text-[11px] font-bold text-neutral-500 hover:text-brand-coral hover:border-brand-coral transition-colors"
-                    >
-                        Limpar filtros
-                    </button>
-                </div>
-            </section>
-
+            {compact ? <LeadList leads={filteredLeads} stages={stagesById} onOpen={selectLead} /> :
             <section className="space-y-4">
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
                     <div>
@@ -765,8 +687,9 @@ const CRM: React.FC = () => {
                                                     return (
                                                         <div
                                                             key={lead.id}
-                                                            draggable={!isReadOnly}
+                                                            draggable={canEdit(lead)}
                                                             onDragStart={(event) => {
+                                                                if (!canEdit(lead)) return event.preventDefault();
                                                                 setDraggedLeadId(lead.id);
                                                                 event.dataTransfer.effectAllowed = 'move';
                                                             }}
@@ -774,7 +697,7 @@ const CRM: React.FC = () => {
                                                                 setDraggedLeadId(null);
                                                                 setDragOverStageId(null);
                                                             }}
-                                                            onClick={() => setSelectedLeadId(lead.id)}
+                                                            onClick={() => selectLead(lead.id)}
                                                             className={`rounded-c4 border p-3 transition-all cursor-pointer ${isSelected
                                                                 ? 'border-brand-coral shadow-lg shadow-brand-coral/10 bg-brand-coral/5'
                                                                 : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-brand-coral/40'
@@ -791,7 +714,7 @@ const CRM: React.FC = () => {
                                                                     </p>
                                                                 </div>
 
-                                                                {!isReadOnly && (
+                                                                {canEdit(lead) && (
                                                                     <button
                                                                         onClick={(event) => {
                                                                             event.stopPropagation();
@@ -864,16 +787,21 @@ const CRM: React.FC = () => {
                         </div>
                     </div>
                 </div>
-            </section>
+            </section>}
+            </>}
 
-            <section className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
-                    <div>
+            {(!compact || (inDetail && !detailsError)) && !pageError && <section className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden">
+                <div className={compact ? 'crm-lead-header' : 'px-4 py-2.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between'}>
+                    {compact ? selectedLead && <div>
+                        <div className="c4-section">{stagesById.get(selectedLead.stage_id)?.name || 'Oportunidade'}</div>
+                        <h1>{selectedLead.company_name}</h1>
+                        <p>{selectedLead.name}</p>
+                    </div> : <div>
                         <p className="text-xs uppercase tracking-[0.2em] text-neutral-400 font-bold">Detalhe do lead</p>
                         <h2 className="text-[15px] font-bold text-neutral-900 dark:text-white mt-1">
                             {selectedLead ? selectedLead.name : 'Selecione um card no kanban'}
                         </h2>
-                    </div>
+                    </div>}
                     {selectedLead && !isReadOnly && <>
                         <button className="ml-auto mr-4 text-[13px] font-bold text-brand-coral hover:underline" onClick={()=>setShowAgenda(true)}>Agenda</button>
                         <BookingModal key={selectedLead.id} isOpen={showAgenda} onClose={()=>setShowAgenda(false)}
@@ -889,13 +817,15 @@ const CRM: React.FC = () => {
                     )}
                 </div>
 
+                {!compact && proposalActions}
+                {compact && selectedLead && <LeadSections panel={panel} onChange={setPanel} />}
                 {!selectedLead ? (
                     <div className="p-5 text-[13px] text-neutral-500">
-                        Clique em um card do board para abrir os detalhes, follow-ups e histórico do lead.
+                        {loadingDetails ? 'Carregando oportunidade…' : detailsError || 'Selecione um card para abrir os detalhes, follow-ups e histórico.'}
                     </div>
                 ) : (
                     <div className="grid xl:grid-cols-[320px_minmax(0,1fr)]">
-                        <div className="p-4 space-y-4 border-b xl:border-b-0 xl:border-r border-neutral-100 dark:border-neutral-800">
+                        {(!compact || panel === 'contact') && <div className="p-4 space-y-4 border-b xl:border-b-0 xl:border-r border-neutral-100 dark:border-neutral-800">
                             <div className="space-y-2.5">
                                 <div className="flex items-center gap-2 text-[13px] text-neutral-500">
                                     <Building size={14} />
@@ -979,11 +909,11 @@ const CRM: React.FC = () => {
                                     </div>
                                 </div>
                             )}
-                        </div>
+                        </div>}
 
-                        <div className="p-4 lg:p-5 space-y-4">
+                        {(!compact || panel !== 'contact') && <div className="min-w-0 p-4 lg:p-5 space-y-4">
                             <div className="grid gap-4 2xl:grid-cols-2">
-                                <section className="space-y-3">
+                                {(!compact || panel === 'history') && <section className="min-w-0 space-y-3">
                                     <div className="flex items-center justify-between">
                                         <h3 className="text-[15px] font-bold text-neutral-900 dark:text-white">Timeline</h3>
                                         {loadingDetails && <span className="text-[11px] text-neutral-400">Atualizando...</span>}
@@ -1052,26 +982,43 @@ const CRM: React.FC = () => {
                                             ))
                                         )}
                                     </div>
-                                </section>
+                                </section>}
 
-                                <section className="space-y-3">
-                                    <h3 className="text-[15px] font-bold text-neutral-900 dark:text-white">Follow-ups</h3>
+                                {(!compact || panel === 'actions') && <section className="min-w-0 space-y-3">
+                                    {compact ? <>
+                                        <div className="flex flex-wrap items-center justify-between gap-1">
+                                            <h3>{pending.length === 1 ? '1 pendente' : pending.length + ' pendentes'}</h3>
+                                            {!isReadOnly && <button className="text-sm font-bold text-brand-coral"
+                                                aria-expanded={addingFollowup} onClick={() => setAddingFollowup(open => !open)}>
+                                                {addingFollowup ? 'Fechar formulário' : '+ Nova atividade'}
+                                            </button>}
+                                        </div>
+                                        {!pending.length && <p className="text-sm" role="status">Nenhuma atividade pendente.</p>}
+                                        {selectedLead.next_follow_up_at && !pending.length && (
+                                            <p className="text-sm">Retorno previsto no cadastro · {formatCRMDateTime(selectedLead.next_follow_up_at)}</p>
+                                        )}
+                                    </> : <h3 className="text-[15px] font-bold text-neutral-900 dark:text-white">Follow-ups</h3>}
 
-                                    {!isReadOnly && (
+                                    {!isReadOnly && (!compact || addingFollowup) && (
                                         <form onSubmit={createFollowup} className="rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3 space-y-2.5">
                                             <input
+                                                required
+                                                aria-label="Próxima ação comercial"
                                                 value={followupDraft.title}
                                                 onChange={(event) => setFollowupDraft((current) => ({ ...current, title: event.target.value }))}
                                                 placeholder="Próxima ação comercial"
                                                 className="w-full px-3.5 py-2.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[13px] text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                             />
                                             <input
+                                                required
+                                                aria-label="Prazo da atividade"
                                                 type="datetime-local"
                                                 value={followupDraft.due_at}
                                                 onChange={(event) => setFollowupDraft((current) => ({ ...current, due_at: event.target.value }))}
                                                 className="w-full px-3.5 py-2.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[13px] text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                             />
                                             <select
+                                                aria-label="Responsável pela atividade"
                                                 value={followupDraft.owner_user_id}
                                                 onChange={(event) => setFollowupDraft((current) => ({ ...current, owner_user_id: event.target.value }))}
                                                 className="w-full px-3.5 py-2.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[13px] text-neutral-800 dark:text-white outline-none focus:border-brand-coral transition-colors"
@@ -1088,23 +1035,25 @@ const CRM: React.FC = () => {
                                                 disabled={savingFollowup}
                                                 className="px-3.5 py-2 rounded-c4 bg-brand-coral text-white text-[13px] font-bold hover:bg-brand-coral/90 transition-colors disabled:opacity-60"
                                             >
-                                                {savingFollowup ? 'Salvando...' : 'Criar follow-up'}
+                                                {savingFollowup ? 'Salvando...' : compact ? 'Criar atividade' : 'Criar follow-up'}
                                             </button>
                                         </form>
                                     )}
 
                                     <div className="space-y-2.5">
-                                        {followups.length === 0 ? (
+                                        {followups.length === 0 ? !compact && (
                                             <div className="rounded-c4 border border-dashed border-neutral-200 dark:border-neutral-700 p-4 text-[13px] text-neutral-400">
                                                 Nenhum follow-up criado.
                                             </div>
                                         ) : (
-                                            followups.map((followup) => {
+                                            orderedFollowups.map((followup) => {
+                                                const next = compact && pending[0]?.id === followup.id;
                                                 const isOverdue =
                                                     followup.status === 'pending' && new Date(followup.due_at) < new Date();
                                                 return (
-                                                    <div key={followup.id} className="rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3.5 flex items-start justify-between gap-3">
-                                                        <div>
+                                                    <div key={followup.id} className={next ? 'crm-next' : 'rounded-c4 border border-neutral-200 dark:border-neutral-800 p-3.5 flex items-start justify-between gap-3'}>
+                                                        <div className="min-w-0">
+                                                            {next && <strong>PRÓXIMA ATIVIDADE</strong>}
                                                             <p className="text-[13px] font-semibold text-neutral-900 dark:text-white">
                                                                 {followup.title}
                                                             </p>
@@ -1118,14 +1067,14 @@ const CRM: React.FC = () => {
                                                                         ? 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
                                                                         : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                                                                     }`}>
-                                                                    {followup.status === 'completed' ? 'Concluído' : isOverdue ? 'Vencido' : 'Pendente'}
+                                                                    {followup.status === 'completed' ? 'Concluído' : followup.status === 'cancelled' ? 'Cancelado' : isOverdue ? 'Vencido' : 'Pendente'}
                                                                 </span>
                                                             </div>
                                                         </div>
-                                                        {!isReadOnly && followup.status !== 'completed' && (
+                                                        {!isReadOnly && followup.status === 'pending' && (
                                                             <button
                                                                 onClick={() => completeFollowup(followup.id)}
-                                                                className="text-[12px] font-bold text-brand-coral hover:underline shrink-0"
+                                                                className={next ? "c4-secondary mt-3 w-full" : "text-[12px] font-bold text-brand-coral hover:underline shrink-0"}
                                                             >
                                                                 Concluir
                                                             </button>
@@ -1135,10 +1084,10 @@ const CRM: React.FC = () => {
                                             })
                                         )}
                                     </div>
-                                </section>
+                                </section>}
                             </div>
 
-                            <section className="space-y-3">
+                            {(!compact || panel === 'history') && <section className="space-y-3">
                                 <h3 className="text-[15px] font-bold text-neutral-900 dark:text-white">Histórico de estágio</h3>
                                 {stageHistory.length === 0 ? (
                                     <div className="rounded-c4 border border-dashed border-neutral-200 dark:border-neutral-700 p-4 text-[13px] text-neutral-400">
@@ -1165,11 +1114,12 @@ const CRM: React.FC = () => {
                                         ))}
                                     </div>
                                 )}
-                            </section>
-                        </div>
+                            </section>}
+                        </div>}
                     </div>
                 )}
-            </section>
+                {compact && proposalActions}
+            </section>}
 
             {showLeadModal && (
                 <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center">
@@ -1199,7 +1149,7 @@ const CRM: React.FC = () => {
                                 </div>
                             )}
 
-                            <div className="grid gap-3 md:grid-cols-2">
+                            <fieldset disabled={savingLead} className="grid gap-3 md:grid-cols-2">
                                 <div>
                                     <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-200 mb-1.5">Nome</label>
                                     <input
@@ -1258,6 +1208,7 @@ const CRM: React.FC = () => {
                                 <div>
                                     <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-200 mb-1.5">Estágio</label>
                                     <select
+                                        aria-label="Estágio da oportunidade"
                                         value={leadForm.stage_id}
                                         onChange={(event) => setLeadForm((current) => ({ ...current, stage_id: event.target.value }))}
                                         className="w-full px-4 py-2.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[13px] text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
@@ -1322,11 +1273,16 @@ const CRM: React.FC = () => {
                                 <div className="md:col-span-2">
                                     <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-200 mb-1.5">Proposta vinculada</label>
                                     <select
+                                        ref={proposalPicker}
+                                        aria-label="Proposta vinculada"
                                         value={leadForm.proposal_id}
                                         onChange={(event) => setLeadForm((current) => ({ ...current, proposal_id: event.target.value }))}
                                         className="w-full px-4 py-2.5 rounded-c4 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-[13px] text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                     >
                                         <option value="">Nenhuma proposta</option>
+                                        {leadForm.proposal_id && !proposalsById.has(Number(leadForm.proposal_id)) && (
+                                            <option value={leadForm.proposal_id}>#{leadForm.proposal_id} · Fora da lista atual</option>
+                                        )}
                                         {proposals.map((proposal) => (
                                             <option key={proposal.id} value={proposal.id}>
                                                 #{proposal.id} • {proposal.company_name}
@@ -1354,7 +1310,7 @@ const CRM: React.FC = () => {
                                         />
                                     </div>
                                 )}
-                            </div>
+                            </fieldset>
 
                             <div className="flex justify-end gap-3 pt-2">
                                 <button

@@ -5,14 +5,19 @@ import { BrainChat } from './BrainChat';
 import { Brain } from 'lucide-react';
 
 export const BrainWidgetWrapper: React.FC = () => {
-    const { userRole, loading } = useUserRole();
-    const [isBrainOpen, setIsBrainOpen] = useState(false);
+    const { userRole, loading, profileId } = useUserRole();
 
     // Brain widget is restricted to managers only.
     if (loading || !canAccess(userRole, '/brain')) {
         return null;
     }
 
+    return <BrainWidget key={profileId} />;
+};
+
+// Fechar a janela preserva o turno pendente. Sair ou trocar de perfil descarta o estado.
+function BrainWidget() {
+    const [isBrainOpen, setIsBrainOpen] = useState(false);
     return (
         <div className="c4-assistant fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-40">
             {!isBrainOpen && (
@@ -25,11 +30,9 @@ export const BrainWidgetWrapper: React.FC = () => {
                 </button>
             )}
 
-            {isBrainOpen && (
-                <div className="fixed bottom-3 right-3 sm:bottom-6 sm:right-6 w-[min(400px,92vw)] h-[min(600px,88dvh)] shadow-2xl animate-in slide-in-from-bottom-4 duration-300 z-[9999]">
-                    <BrainChat onClose={() => setIsBrainOpen(false)} />
-                </div>
-            )}
+            <div hidden={!isBrainOpen} className="fixed bottom-3 right-3 sm:bottom-6 sm:right-6 w-[min(400px,92vw)] h-[min(600px,88dvh)] shadow-2xl animate-in slide-in-from-bottom-4 duration-300 z-[9999]">
+                <BrainChat onClose={() => setIsBrainOpen(false)} />
+            </div>
         </div>
     );
-};
+}

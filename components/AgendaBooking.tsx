@@ -144,7 +144,9 @@ export default function AgendaBooking({
             </div>
         );
     return (
-        <form onSubmit={submit}>
+        <form onSubmit={submit} aria-busy={busy}
+            data-agenda-dirty={!!start || date !== dayKey() || name !== (context?.name || '') ||
+                email !== (context?.email || '') || subject !== (context?.company ? ('Reunião • ' + context.company).slice(0, 120) : '')}>
             <fieldset disabled={busy} className="min-w-0 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-xl font-bold break-words">

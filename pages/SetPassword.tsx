@@ -1,12 +1,16 @@
+import {withClientReturn} from '../lib/navigation';
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { withFormReturn } from '../modules/externalForms/public';
 import { Loader2 } from 'lucide-react';
 import { AccessLayout, PasswordField } from '../components/AccessLayout';
 
 const SetPassword: React.FC = () => {
     const navigate = useNavigate();
+    const [params] = useSearchParams();
+    const loginPath = withClientReturn(withFormReturn('/', params.get('returnTo')),params.get('returnTo'));
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [checkingRecovery, setCheckingRecovery] = useState(true);
@@ -76,7 +80,10 @@ const SetPassword: React.FC = () => {
                 if (isRecoveryFlow) {
                     const { data: { session } } = await supabase.auth.getSession();
                     if (session?.user?.email) {
-                        if (isMounted) setEmail(session.user.email);
+                        if (isMounted) {
+                            setEmail(session.user.email);
+                            setCheckingRecovery(false);
+                        }
                         return;
                     }
                     if (isMounted) {
@@ -90,7 +97,7 @@ const SetPassword: React.FC = () => {
                 }
 
                 // Non-recovery navigation should return to login.
-                navigate('/');
+                navigate(loginPath, { replace: true });
                 if (isMounted) setCheckingRecovery(false);
                 return;
             }
@@ -101,7 +108,7 @@ const SetPassword: React.FC = () => {
         return () => {
             isMounted = false;
         };
-    }, [navigate]);
+    }, [navigate, loginPath]);
 
     const handleUpdatePassword = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -125,7 +132,7 @@ const SetPassword: React.FC = () => {
             setMessage({ type: 'success', text: 'Senha definida com sucesso! Redirecionando...' });
 
             setTimeout(() => {
-                navigate('/');
+                navigate(loginPath, { replace: true });
             }, 2000);
         } catch (error: any) {
             console.error('Error updating password:', error);
@@ -150,7 +157,7 @@ const SetPassword: React.FC = () => {
                         {loading ? <Loader2 className="animate-spin" /> : 'Salvar nova senha'}
                     </button>
                 </form>
-                <div className="c4-access-links"><button onClick={() => navigate('/')}>Voltar ao login</button></div>
+                <div className="c4-access-links"><button onClick={() => navigate(loginPath, { replace: true })}>Voltar ao login</button></div>
             </>}
         </AccessLayout>
     );

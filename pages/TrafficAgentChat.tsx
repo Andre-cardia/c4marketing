@@ -1,22 +1,8 @@
 import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Bot, Loader2, MessageSquare, Plus, Send, Trash2, User } from 'lucide-react';
-import {
-    addChatMessage,
-    askBrain,
-    ChatMessage,
-    ChatSession,
-    createChatSession,
-    deleteChatSession,
-    getChatMessages,
-    getChatSessions,
-    isTrafficSession,
-    buildTrafficSessionTitle,
-    formatTrafficSessionTitle,
-    updateChatSessionTitle,
-    TRAFFIC_SESSION_PREFIX,
-} from '../lib/brain';
+import { useBrainChat, BrainNotice, formatTrafficSessionTitle } from '../modules/brain/public';
 import { useUserRole } from '../lib/UserRoleContext';
 import { GenUIParser } from '../components/chat/GenUIParser';
 
@@ -25,222 +11,18 @@ const WELCOME_MESSAGE = `Olá! Sou o Agente Especialista em Gestão de Tráfego 
 
 Posso analisar o questionário inicial do cliente e montar uma estratégia completa de campanhas para Google Ads e Meta Ads, com plano de execução e relatório pronto para apresentação.`;
 
-const TRAFFIC_SCOPE_BLOCK_MESSAGE = 'Escopo restrito do Agente Especialista em Gestão de Tráfego: aqui eu só consulto dados de clientes, tarefas e respostas de questionário. Dados comerciais/financeiros (propostas, MRR, ARR, faturamento e pricing) não são atendidos neste chat.';
-
-function normalizeText(value: string): string {
-    return (value || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-}
-
-function isTrafficOutOfScopeIntent(text: string): boolean {
-    const normalized = normalizeText(text);
-    const blockedTerms = [
-        'mrr', 'arr', 'faturamento', 'receita', 'run rate', 'recorrente',
-        'mensalidade', 'ticket medio', 'financeiro', 'financeira',
-        'proposta', 'propostas', 'orcamento', 'pricing', 'comercial',
-        'pipeline comercial', 'funil comercial', 'taxa de fechamento'
-    ];
-    return blockedTerms.some((term) => normalized.includes(normalizeText(term)));
-}
-
 export default function TrafficAgentChat() {
     const { avatarUrl, userRole, loading: roleLoading } = useUserRole();
-    const [sessions, setSessions] = useState<ChatSession[]>([]);
-    const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [input, setInput] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
-    const [isSessionsLoading, setIsSessionsLoading] = useState(false);
-    const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
-    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-    const [deleteError, setDeleteError] = useState<string | null>(null);
+    const {
+        sessions, currentSessionId, setCurrentSessionId, messages, input, setInput, isLoading, disabled,
+        isSessionsLoading, creating, busy, deletingSessionId, confirmDeleteId, handleNewChat,
+        handleDeleteSession, send, notice, retry,
+    } = useBrainChat('traffic');
     const messagesEndRef = useRef<HTMLDivElement>(null);
-
-    const currentSession = useMemo(
-        () => sessions.find((session) => session.id === currentSessionId) || null,
-        [sessions, currentSessionId]
-    );
-
-    useEffect(() => {
-        loadTrafficSessions();
-    }, []);
-
-    useEffect(() => {
-        if (!currentSessionId) {
-            setMessages([]);
-            return;
-        }
-        loadSessionMessages(currentSessionId);
-    }, [currentSessionId]);
-
+    const currentSession = sessions.find(session => session.id === currentSessionId);
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, isLoading]);
-
-    const loadTrafficSessions = async () => {
-        setIsSessionsLoading(true);
-        try {
-            const allSessions = await getChatSessions();
-            const trafficSessions = allSessions.filter(isTrafficSession);
-            setSessions(trafficSessions);
-            if (!currentSessionId && trafficSessions.length > 0) {
-                setCurrentSessionId(trafficSessions[0].id);
-            }
-        } catch (error) {
-            console.error('Falha ao carregar histórico do agente de tráfego:', error);
-        } finally {
-            setIsSessionsLoading(false);
-        }
-    };
-
-    const loadSessionMessages = async (sessionId: string) => {
-        setIsLoading(true);
-        try {
-            const sessionMessages = await getChatMessages(sessionId);
-            setMessages(sessionMessages);
-        } catch (error) {
-            console.error('Falha ao carregar mensagens da sessão:', error);
-            setMessages([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const createNewTrafficSession = async (): Promise<string | null> => {
-        try {
-            const title = buildTrafficSessionTitle();
-            const session = await createChatSession(title);
-            setSessions((prev) => [session, ...prev]);
-            setCurrentSessionId(session.id);
-            setMessages([]);
-            return session.id;
-        } catch (error) {
-            console.error('Falha ao criar nova sessão do agente de tráfego:', error);
-            return null;
-        }
-    };
-
-    const handleDeleteSession = async (sessionId: string) => {
-        if (confirmDeleteId !== sessionId) {
-            setConfirmDeleteId(sessionId);
-            // Auto-cancelar confirmação após 3 segundos sem ação
-            setTimeout(() => setConfirmDeleteId((prev) => (prev === sessionId ? null : prev)), 3000);
-            return;
-        }
-
-        setConfirmDeleteId(null);
-        setDeletingSessionId(sessionId);
-        setDeleteError(null);
-        try {
-            console.log('[TrafficAgent] Tentando excluir sessão:', sessionId);
-            const result = await deleteChatSession(sessionId);
-            console.log('[TrafficAgent] Sessão excluída com sucesso:', result);
-
-            const remainingSessions = sessions.filter((item) => item.id !== sessionId);
-            setSessions(remainingSessions);
-
-            if (currentSessionId === sessionId) {
-                const nextSessionId = remainingSessions[0]?.id ?? null;
-                setCurrentSessionId(nextSessionId);
-                if (!nextSessionId) {
-                    setMessages([]);
-                }
-            }
-        } catch (error: any) {
-            console.error('Falha ao excluir sessão do agente de tráfego:', error);
-            setDeleteError(error?.message || 'Erro ao excluir conversa. Verifique o console.');
-        } finally {
-            setDeletingSessionId(null);
-        }
-    };
-
-    const handleSend = async (event?: React.FormEvent) => {
-        event?.preventDefault();
-        if (!input.trim() || isLoading) return;
-
-        let activeSessionId = currentSessionId;
-        if (!activeSessionId) {
-            activeSessionId = await createNewTrafficSession();
-            if (!activeSessionId) return;
-        }
-
-        const userContent = input.trim();
-        setInput('');
-
-        const optimisticUserMessage: ChatMessage = {
-            id: `temp-user-${Date.now()}`,
-            session_id: activeSessionId,
-            role: 'user',
-            content: userContent,
-            created_at: new Date().toISOString(),
-        };
-
-        setMessages((prev) => [...prev, optimisticUserMessage]);
-        setIsLoading(true);
-
-        if (isTrafficOutOfScopeIntent(userContent)) {
-            try {
-                await addChatMessage(activeSessionId, 'user', userContent);
-                await addChatMessage(activeSessionId, 'assistant', TRAFFIC_SCOPE_BLOCK_MESSAGE);
-                await loadSessionMessages(activeSessionId);
-                await loadTrafficSessions();
-            } catch (error) {
-                console.error('Falha ao registrar bloqueio de escopo no agente de tráfego:', error);
-                const fallbackScopeMessage: ChatMessage = {
-                    id: `temp-scope-${Date.now()}`,
-                    session_id: activeSessionId,
-                    role: 'assistant',
-                    content: TRAFFIC_SCOPE_BLOCK_MESSAGE,
-                    created_at: new Date().toISOString(),
-                };
-                setMessages((prev) => [...prev, fallbackScopeMessage]);
-            } finally {
-                setIsLoading(false);
-            }
-            return;
-        }
-
-        try {
-            await addChatMessage(activeSessionId, 'user', userContent);
-            const response = await askBrain(userContent, activeSessionId, {
-                forcedAgent: 'Agent_MarketingTraffic',
-            });
-
-            const suggestedTitle = (response.meta?.suggested_session_title || '').trim();
-            if (suggestedTitle) {
-                // Prefix is required to keep isTrafficSession() working after DB reload
-                const persistTitle = `${TRAFFIC_SESSION_PREFIX} ${suggestedTitle}`;
-                // Persist to DB before reloading sessions list
-                try {
-                    await updateChatSessionTitle(activeSessionId, persistTitle);
-                } catch (err) {
-                    console.warn('[TrafficAgent] Failed to persist session title:', err);
-                }
-                setSessions(prev =>
-                    prev.map(s => (s.id === activeSessionId ? { ...s, title: persistTitle } : s))
-                );
-            }
-
-            await addChatMessage(activeSessionId, 'assistant', response.answer);
-            await loadSessionMessages(activeSessionId);
-            await loadTrafficSessions();
-        } catch (error: any) {
-            console.error('Falha ao enviar mensagem no agente de tráfego:', error);
-            const fallbackErrorMessage: ChatMessage = {
-                id: `temp-error-${Date.now()}`,
-                session_id: activeSessionId,
-                role: 'assistant',
-                content: `Não consegui responder agora por um erro de integração. ${error?.message ? `Detalhes: ${error.message}` : ''
-                    }`,
-                created_at: new Date().toISOString(),
-            };
-            setMessages((prev) => [...prev, fallbackErrorMessage]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
 
     if (!roleLoading && !canAccess(userRole, '/traffic-agent')) {
         return (
@@ -259,7 +41,7 @@ export default function TrafficAgentChat() {
                     <aside className="hidden md:flex w-72 border-r border-slate-200 dark:border-neutral-800 flex-col bg-slate-50 dark:bg-neutral-950/70">
                         <div className="p-4 border-b border-slate-200 dark:border-neutral-800">
                             <button
-                                onClick={() => createNewTrafficSession()}
+                                onClick={handleNewChat} disabled={isSessionsLoading || creating || !!deletingSessionId}
                                 className="c4-primary w-full"
                             >
                                 <Plus className="w-4 h-4" />
@@ -285,7 +67,7 @@ export default function TrafficAgentChat() {
                                     >
                                         <div className="flex items-center gap-2">
                                             <button
-                                                onClick={() => setCurrentSessionId(session.id)}
+                                                onClick={() => setCurrentSessionId(session.id)} disabled={creating}
                                                 className="flex-1 min-w-0 text-left"
                                             >
                                                 <div className="flex items-center gap-2">
@@ -298,7 +80,7 @@ export default function TrafficAgentChat() {
                                                     event.stopPropagation();
                                                     handleDeleteSession(session.id);
                                                 }}
-                                                disabled={deletingSessionId === session.id}
+                                                disabled={busy(session.id)}
                                                 className={`shrink-0 p-1.5 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${confirmDeleteId === session.id
                                                     ? 'text-rose-400 bg-rose-500/20 hover:bg-rose-500/30'
                                                     : 'text-slate-500 hover:text-rose-400 hover:bg-rose-500/10'
@@ -335,7 +117,7 @@ export default function TrafficAgentChat() {
                                 </div>
                             </div>
                             <button
-                                onClick={() => createNewTrafficSession()}
+                                onClick={handleNewChat} disabled={isSessionsLoading || creating || !!deletingSessionId}
                                 className="md:hidden text-xs text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-neutral-700 px-2 py-1 rounded"
                             >
                                 Nova
@@ -343,7 +125,7 @@ export default function TrafficAgentChat() {
                         </div>
 
                         <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4 custom-scrollbar">
-                            {messages.length === 0 && !isLoading && (
+                            {messages.length === 0 && !isLoading && !notice && (
                                 <div className="max-w-4xl">
                                     <div className="inline-flex items-center gap-2 text-[11px] uppercase tracking-wider text-slate-500 mb-2">
                                         <Bot className="w-3 h-3" />
@@ -402,17 +184,18 @@ export default function TrafficAgentChat() {
                             <div ref={messagesEndRef} />
                         </div>
 
-                        <form onSubmit={handleSend} className="border-t border-slate-200 dark:border-neutral-800 p-4">
+                        <BrainNotice notice={notice} retry={retry} />
+                        <form onSubmit={send} className="border-t border-slate-200 dark:border-neutral-800 p-4">
                             <div className="relative">
                                 <input
-                                    value={input}
+                                    value={input} disabled={disabled}
                                     onChange={(event) => setInput(event.target.value)}
                                     placeholder="Ex: monte a estrategia inicial da Amplexo com base no questionario de trafego..."
                                     className="w-full bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-slate-900 dark:text-slate-100 placeholder-slate-500 rounded-xl py-3 pl-4 pr-12 text-sm focus:outline-none focus:border-brand-coral/60"
                                 />
                                 <button
                                     type="submit"
-                                    disabled={!input.trim() || isLoading}
+                                    disabled={!input.trim() || disabled}
                                     className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-brand-coral text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     <Send className="w-4 h-4" />

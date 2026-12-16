@@ -1,12 +1,15 @@
+import { ProjectQueueLink, ProjectService } from '../../components/projects/ProjectQueue';
+import { DeliveryCard } from '../../components/projects/DeliveryCard';
+import { setReviewedStatus, CopyFormLink } from '../../modules/externalForms/public';
 import React, { useEffect, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useLocation, useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import PageHeading from '../../components/PageHeading';
 import { ArrowLeft, BarChart, Send, CheckCircle, Settings, Users, Plus, Play, FileText, Layers, TrendingUp, Flag, Trash2, Calendar, ChevronDown, ChevronUp, User } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { specializedProject, campaignBoard, campaignOwners, createCampaign, changeCampaign, saveTimelineStep, transitionStep, initializeTimeline } from '../../modules/operacao/public';
 import SurveyAnswersModal from './traffic/SurveyAnswersModal';
 import AccessAnswersModal from './traffic/AccessAnswersModal';
 import TaskModal from '../../components/projects/TaskModal';
-import { getCompanyDisplayName } from '../../lib/utils';
+
 
 const STEP_CONFIG = {
     planning: { label: 'Planejamento', icon: FileText, color: 'text-blue-500', bg: 'bg-blue-50' },
@@ -55,6 +58,8 @@ const OPTIMIZATION_CHECKLIST_ITEMS = [
 interface TrafficProject {
     id: string;
     acceptance_id: string;
+    survey_version: number;
+    access_version: number;
     survey_status: 'pending' | 'completed';
     account_setup_status: 'pending' | 'completed';
     strategy_meeting_notes: string | null;
@@ -71,6 +76,7 @@ interface Campaign {
 }
 
 interface TimelineStep {
+    step_version: number;
     id: string;
     campaign_id: string;
     step_key: 'planning' | 'creatives' | 'execution' | 'optimization' | 'finalization';
@@ -92,7 +98,16 @@ interface AppUser {
 
 const TrafficManagement: React.FC = () => {
     const { id } = useParams<{ id: string }>();
+    const [params] = useSearchParams();
+    const delivery = params.get('delivery');
+    return <ProjectService><ServiceWorkspace key={id + ':' + delivery} id={id || ''} delivery={delivery} /></ProjectService>;
+};
+
+const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | null }) => {
+    const [unavailable, setUnavailable] = useState(false);
+    const [validation, setValidation] = useState<'idle' | 'saving' | 'failed'>('idle');
     const navigate = useNavigate();
+    const { state } = useLocation();
     const [companyName, setCompanyName] = useState<string>('');
     const [trafficProject, setTrafficProject] = useState<TrafficProject | null>(null);
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -109,137 +124,83 @@ const TrafficManagement: React.FC = () => {
     const [expandedStep, setExpandedStep] = useState<string | null>(null); // Format: "campaignId-stepKey"
     const [appUsers, setAppUsers] = useState<AppUser[]>([]);
     const [showTaskModal, setShowTaskModal] = useState(false);
-    const [taskContext, setTaskContext] = useState<{ campaignName: string, stepLabel: string } | null>(null);
+    const [taskContext, setTaskContext] = useState<{ campaignName: string, stepLabel: string, deliveryId:string, campaignId:string, stepId:string } | null>(null);
 
-    // Shared Fetch Function
+    const [pending, setPending] = useState(false);
+    const [ownersUnavailable,setOwnersUnavailable] = useState(false);
+    const [stepBusy,setStepBusy] = useState(false);
+    const writing = React.useRef(false);
+    const [drafts,setDrafts] = useState<Record<string,string>>({});
+    const [writeError,setWriteError] = useState('');
+    const generation = React.useRef(0);
     const loadProjectData = async () => {
-        if (!id) return;
+        const seq = ++generation.current;
+        setLoading(true);
+        setWriteError('');
+        setUnavailable(false);
+        setPending(false);
         try {
-            // 0. Get Users (Filtered by role: gestor or operacional)
-            const { data: userData } = await supabase
-                .from('app_users')
-                .select('id, full_name, email, role');
-
-            console.log('User Data Raw:', userData); // Debug
-
-            if (userData) {
-                const filteredUsers = userData.filter(u => u.role === 'gestor' || u.role === 'operacional');
-                console.log('Filtered Users:', filteredUsers); // Debug
-                setAppUsers(filteredUsers);
-
-                if (filteredUsers.length === 0 && userData.length > 0) {
-                    console.warn('No users matching role filter! Showing all for fallback.');
-                    // Optional: setAppUsers(userData); // Uncomment if we want to fallback
-                }
-            }
-
-            // 1. Get Company Name
-            const { data: acceptance } = await supabase
-                .from('acceptances')
-                .select('company_name, company_alias')
-                .eq('id', id)
-                .single();
-
-            if (acceptance) setCompanyName(getCompanyDisplayName(acceptance.company_name, acceptance.company_alias));
-
-            // 2. Get Traffic Project
-            const { data: tpData } = await supabase
-                .from('traffic_projects')
-                .select('*')
-                .eq('acceptance_id', id)
-                .single();
-
-            if (tpData) {
-                setTrafficProject(tpData);
-                // 3. Fetch Campaigns
-                const { data: campData } = await supabase
-                    .from('traffic_campaigns')
-                    .select('*')
-                    .eq('traffic_project_id', tpData.id)
-                    .order('created_at', { ascending: false });
-
-                if (campData) {
-                    setCampaigns(campData);
-
-                    // 4. Fetch Timeline Steps
-                    const campaignIds = campData.map(c => c.id);
-                    if (campaignIds.length > 0) {
-                        const { data: steps } = await supabase
-                            .from('traffic_campaign_timeline')
-                            .select('*')
-                            .in('campaign_id', campaignIds)
-                            .order('order_index', { ascending: true });
-
-                        if (steps) {
-                            const stepsMap: Record<string, TimelineStep[]> = {};
-                            steps.forEach(step => {
-                                if (!stepsMap[step.campaign_id]) stepsMap[step.campaign_id] = [];
-                                stepsMap[step.campaign_id].push(step as any);
-                            });
-                            setTimelineSteps(stepsMap);
-                        }
-                    }
-                }
-
-            } else {
-                // Create default project if not exists
-                const { data: newTp } = await supabase
-                    .from('traffic_projects')
-                    .insert([{ acceptance_id: id }])
-                    .select()
-                    .single();
-
-                if (newTp) setTrafficProject(newTp);
-            }
-
-        } catch (error) {
-            console.error('Error loading data:', error);
+            const result = await specializedProject(id, delivery, 'traffic_management');
+            if (seq !== generation.current) return false;
+            if (result.state === 'unavailable') throw new Error();
+            if (result.state === 'pending') { setPending(true); return false; }
+            setCompanyName(result.company);
+            const [board,owners] = await Promise.all([campaignBoard(result.project.id),campaignOwners().catch(()=>null)]);
+            if (seq !== generation.current) return false;
+            setAppUsers(owners ?? []);
+            setOwnersUnavailable(!owners);
+            setTrafficProject(result.project);
+            setCampaigns(board.campaigns);
+            setTimelineSteps(board.steps);
+            return true;
+        } catch {
+            if (seq === generation.current) setUnavailable(true);
+            return false;
         } finally {
-            setLoading(false);
+            if (seq === generation.current) setLoading(false);
         }
     };
 
-    // Initial Load
     useEffect(() => {
-        loadProjectData();
-    }, [id]);
+        void loadProjectData();
+        return () => { ++generation.current; };
+    }, [id, delivery]);
 
     // Handler to refresh data when opening modal
     const handleOpenSurveyModal = async () => {
-        await loadProjectData(); // Refresh data first
+        if (!await loadProjectData()) return;
         setShowSurveyModal(true);
     };
 
     const handleOpenAccessModal = async () => {
-        await loadProjectData();
+        if (!await loadProjectData()) return;
         setShowAccessModal(true);
     };
 
     // Handlers
-    const handleUpdateStatus = async (field: 'survey_status' | 'account_setup_status', status: 'pending' | 'completed') => {
-        if (!trafficProject) return;
-
-        const { error } = await supabase
-            .from('traffic_projects')
-            .update({ [field]: status })
-            .eq('id', trafficProject.id);
-
-        if (!error) {
-            setTrafficProject(prev => prev ? { ...prev, [field]: status } : null);
-            if (field === 'survey_status') setShowSurveyModal(false);
-            if (field === 'account_setup_status') setShowAccessModal(false);
+    const handleUpdateStatus = async (field: 'survey_status' | 'account_setup_status', value: 'pending' | 'completed') => {
+        if (!trafficProject || validation !== 'idle') return;
+        setValidation('saving');
+        setShowSurveyModal(false);
+        setShowAccessModal(false);
+        try {
+            const confirmed = await setReviewedStatus('traffic_projects', trafficProject, id, field, value);
+            setTrafficProject(prev => prev && { ...prev, ...confirmed });
+            setValidation('idle');
+        } catch {
+            setValidation('failed');
         }
     };
 
     const handleDeleteCampaign = async (campaignId: string) => {
         if (!confirm('Tem certeza que deseja excluir esta campanha?')) return;
 
-        const { error } = await supabase
-            .from('traffic_campaigns')
-            .delete()
-            .eq('id', campaignId);
-
-        if (!error) {
+        if (!trafficProject) return;
+        if (!await changeCampaign(trafficProject.id,campaignId)) {
+            setWriteError('Exclusão de campanha não confirmada.');
+            return;
+        }
+        {
             setCampaigns(prev => prev.filter(c => c.id !== campaignId));
             const newSteps = { ...timelineSteps };
             delete newSteps[campaignId];
@@ -248,35 +209,17 @@ const TrafficManagement: React.FC = () => {
     };
 
     const handleCreateCampaign = async () => {
-        if (!trafficProject || isCreating) return;
-        if (!newCampaignName.trim()) {
-            alert('Por favor, informe o nome da campanha.');
-            return;
-        }
-
+        if (!trafficProject || !isOnboardingComplete || isCreating || !newCampaignName.trim()) return;
         setIsCreating(true);
-        const { data: campaignData, error: campaignError } = await supabase
-            .from('traffic_campaigns')
-            .insert([{
-                traffic_project_id: trafficProject.id,
-                platform: newCampaignPlatform,
-                name: newCampaignName
-            }])
-            .select()
-            .single();
-
-        if (campaignData) {
-            setCampaigns([campaignData, ...campaigns]);
-            setShowCampaignModal(false);
+        try {
+            await createCampaign(trafficProject.id,newCampaignPlatform,newCampaignName);
             setNewCampaignName('');
-            // Wait for DB trigger to finish and refresh state
-            setTimeout(() => {
-                loadProjectData();
-                setIsCreating(false);
-            }, 1000);
-        } else {
+            await loadProjectData();
+        } catch {
+            setWriteError('Criação sem confirmação. Confira as campanhas e os pré-requisitos antes de repetir.');
+        } finally {
+            setShowCampaignModal(false);
             setIsCreating(false);
-            if (campaignError) alert(`Erro ao criar campanha: ${campaignError.message}`);
         }
     };
 
@@ -290,100 +233,44 @@ const TrafficManagement: React.FC = () => {
         }
     };
 
-    const handleUpdateTimelineStep = async (stepId: string, updates: Partial<TimelineStep>) => {
-        // Fix: Convert empty string to null for UUID fields
-        if ('responsible_id' in updates && updates.responsible_id === '') {
-            updates.responsible_id = null;
-        }
-
-        const { error } = await supabase
-            .from('traffic_campaign_timeline')
-            .update(updates)
-            .eq('id', stepId);
-
-        if (error) {
-            console.error('Error updating timeline step:', error);
-            alert(`Erro ao atualizar: ${error.message}`);
+    const saveStep = async (stepId:string, changes:Partial<TimelineStep>, reopen?:boolean) => {
+        if (writing.current || !trafficProject) return;
+        const step=Object.values(timelineSteps).flat().find(s=>s.id===stepId);
+        if (!step) return;
+        const campaign=step.campaign_id;
+        if (reopen!==undefined && Object.keys(drafts).some(id=>timelineSteps[campaign].some(s=>s.id===id))) {
+            setWriteError('Salve ou descarte as observações antes de mudar de etapa.');
             return;
         }
-
-        if (!error) {
-            setTimelineSteps(prev => {
-                const newSteps = { ...prev };
-                for (const campaignId in newSteps) {
-                    newSteps[campaignId] = newSteps[campaignId].map(step =>
-                        step.id === stepId ? { ...step, ...updates } : step
-                    );
-                }
-                return newSteps;
-            });
+        writing.current=true;
+        setStepBusy(true);
+        setWriteError('');
+        try {
+            const receipt = reopen===undefined
+                ? {current:await saveTimelineStep(stepId,campaign,step.step_version,changes)}
+                : await transitionStep(trafficProject.id,campaign,step,reopen);
+            setTimelineSteps(prev => ({...prev,[campaign]:prev[campaign].map(s =>
+                s.id===stepId ? receipt.current : s.id===receipt.following?.id ? receipt.following : s)}));
+            if (reopen!==undefined) setCampaigns(prev=>prev.map(c=>c.id===campaign ? {...c,status:receipt.status} : c));
+            if ('observations' in changes && receipt.current.observations===changes.observations) discardDraft(stepId);
+        } catch {
+            setWriteError('Alteração de etapa sem confirmação. Confira a versão atual antes de repetir.');
+        } finally {
+            writing.current=false;
+            setStepBusy(false);
         }
     };
-
-    const handleToggleChecklist = async (stepId: string, item: string, currentData: Record<string, boolean> = {}) => {
-        const newData = { ...currentData, [item]: !currentData[item] };
-        await handleUpdateTimelineStep(stepId, { checklist_data: newData });
+    const discardDraft = (id:string) => setDrafts(prev=>{const copy={...prev};delete copy[id];return copy;});
+    const handleUpdateTimelineStep = (stepId:string, updates:Partial<TimelineStep>) => {
+        if (updates.responsible_id==='') updates.responsible_id=null;
+        if (updates.start_date==='') updates.start_date=null;
+        if (updates.end_date==='') updates.end_date=null;
+        return saveStep(stepId,updates);
     };
-
-    const handleCompleteStep = async (step: TimelineStep, campaignId: string) => {
-        const now = new Date().toISOString();
-
-        // 1. Complete current step
-        await handleUpdateTimelineStep(step.id, {
-            status: 'completed',
-            end_date: now
-        });
-
-        // 2. Activate next step
-        const nextStep = timelineSteps[campaignId]?.find(s => s.order_index === step.order_index + 1);
-        if (nextStep) {
-            await handleUpdateTimelineStep(nextStep.id, {
-                status: 'in_progress',
-                start_date: now
-            });
-        }
-
-        // 3. If Finalization, complete campaign
-        if (step.step_key === 'finalization') {
-            const { error } = await supabase
-                .from('traffic_campaigns')
-                .update({ status: 'ended' })
-                .eq('id', campaignId);
-
-            if (!error) {
-                setCampaigns(prev => prev.map(c => c.id === campaignId ? { ...c, status: 'ended' } : c));
-            }
-        }
-    };
-
-    const handleUndoStep = async (step: TimelineStep, campaignId: string) => {
-        // 1. Revert current step
-        await handleUpdateTimelineStep(step.id, {
-            status: 'in_progress',
-            end_date: null
-        });
-
-        // 2. Reset next step if it was auto-started (only if in_progress)
-        const nextStep = timelineSteps[campaignId]?.find(s => s.order_index === step.order_index + 1);
-        if (nextStep && nextStep.status === 'in_progress') {
-            await handleUpdateTimelineStep(nextStep.id, {
-                status: 'pending',
-                start_date: null
-            });
-        }
-
-        // 3. If it was finalized, reopen campaign
-        if (step.step_key === 'finalization') {
-            const { error } = await supabase
-                .from('traffic_campaigns')
-                .update({ status: 'active' })
-                .eq('id', campaignId);
-
-            if (!error) {
-                setCampaigns(prev => prev.map(c => c.id === campaignId ? { ...c, status: 'active' } : c));
-            }
-        }
-    };
+    const handleToggleChecklist = (stepId:string,item:string,currentData:Record<string,boolean> = {}) =>
+        saveStep(stepId,{checklist_data:{...currentData,[item]:!currentData?.[item]}});
+    const handleCompleteStep = (step:TimelineStep) => saveStep(step.id,{},false);
+    const handleUndoStep = (step:TimelineStep) => saveStep(step.id,{},true);
 
     const handleInitializeTimeline = async (campaignId: string) => {
         // Prevent manual initialization if stages already exist for this campaign
@@ -399,7 +286,8 @@ const TrafficManagement: React.FC = () => {
             { campaign_id: campaignId, step_key: 'finalization', order_index: 4, status: 'pending' },
         ];
 
-        const { data, error } = await supabase.from('traffic_campaign_timeline').insert(steps).select();
+        const data = await initializeTimeline(steps);
+        if (!data) setWriteError('Criação das etapas sem confirmação.');
 
         if (data) {
             setTimelineSteps(prev => ({
@@ -423,15 +311,37 @@ const TrafficManagement: React.FC = () => {
 
     // Renders
     if (loading) return <div className="py-24 text-center">Carregando...</div>;
+    if (validation === 'saving') return <div role="status" className="py-24 text-center">Conferindo a alteração…</div>;
+    if (validation === 'failed') return <div role="alert" className="c4-panel p-6 space-y-4">
+        <p>Não foi possível confirmar a alteração. Confira as respostas atuais antes de validar.</p>
+        <button className="c4-secondary" onClick={() => {
+            setLoading(true);
+            setValidation('idle');
+            void loadProjectData();
+        }}>Consultar versão atual</button>
+    </div>;
+    if (pending) return <div className="c4-panel p-6 space-y-4">
+        <p role="status">Preparando a entrega. Ainda não há dados para exibir.</p>
+        <button className="c4-secondary" onClick={loadProjectData}>Tentar novamente</button>
+    </div>;
+    if (unavailable) return <div className="c4-panel p-6 space-y-4" role="alert">
+        <p>Não foi possível abrir esta entrega. Confira se o projeto está ativo.</p>
+        <button className="c4-secondary" onClick={loadProjectData}>Tentar novamente</button>
+        <ProjectQueueLink full />
+    </div>;
 
     return (
         <div className="c4-service">
-            <PageHeading section={<Link to="/projects"><ArrowLeft size={15} />Projetos</Link>}
+            <PageHeading section={<ProjectQueueLink />}
                 title="Gestão de tráfego" description={companyName}>
                 <button className="c4-primary" onClick={() => setShowCampaignModal(true)} disabled={!isOnboardingComplete}>
                     <Plus size={17} />Nova campanha
                 </button>
             </PageHeading>
+            {ownersUnavailable && <p role="alert">Responsáveis indisponíveis.{' '}
+                <button className="underline" onClick={loadProjectData}>Recarregar equipe</button></p>}
+            {writeError && <p role="alert">{writeError}{' '}<button className="underline" onClick={loadProjectData}>Consultar versão atual</button></p>}
+            <DeliveryCard contract={id} service="traffic_management" delivery={trafficProject?.id ?? delivery}/>
             <div className="c4-service-grid">
                     {/* 1. Survey */}
                     <div className="c4-panel p-5 xl:p-7">
@@ -446,17 +356,7 @@ const TrafficManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/traffic-survey/${trafficProject?.id}`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Send size={16} />
-                                    Enviar Pesquisa
-                                </button>
+                                <CopyFormLink form="traffic-survey" project={trafficProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
@@ -520,17 +420,7 @@ const TrafficManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/traffic-access/${trafficProject?.id}`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Settings size={16} />
-                                    Enviar Formulário
-                                </button>
+                                <CopyFormLink form="traffic-access" project={trafficProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
@@ -591,7 +481,7 @@ const TrafficManagement: React.FC = () => {
 
                         <div>
                             <button
-                                onClick={() => navigate(`/projects/${id}/traffic/strategy`)}
+                                onClick={() => navigate(`/projects/${id}/traffic/strategy?delivery=${trafficProject?.id}`, { state })}
                                 className="c4-secondary w-full"
                             >
                                 Acessar Pauta <ArrowLeft className="rotate-180 w-4 h-4" />
@@ -608,10 +498,10 @@ const TrafficManagement: React.FC = () => {
 
                     {campaigns.length === 0 ? (
                         <div className="text-center py-16 c4-panel">
-                            <p className="text-slate-500 mb-4">Nenhuma campanha criada ainda.</p>
+                            <p className="text-slate-500 mb-4">{isOnboardingComplete ? 'Nenhuma campanha criada ainda.' : 'Aprove a pesquisa e os acessos para criar a primeira campanha.'}</p>
                             <button
-                                onClick={() => setShowCampaignModal(true)}
-                                className="text-brand-coral font-bold hover:underline"
+                                onClick={() => setShowCampaignModal(true)} disabled={!isOnboardingComplete}
+                                className="text-brand-coral font-bold hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 Criar primeira campanha
                             </button>
@@ -820,7 +710,7 @@ const TrafficManagement: React.FC = () => {
                                                                                     <input
                                                                                         type="date"
                                                                                         value={step.start_date ? step.start_date.split('T')[0] : ''}
-                                                                                        disabled={!isActive}
+                                                                                        disabled={stepBusy || !isActive}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { start_date: e.target.value })}
                                                                                         className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
                                                                                     />
@@ -831,7 +721,7 @@ const TrafficManagement: React.FC = () => {
                                                                                     <input
                                                                                         type="date"
                                                                                         value={step.end_date ? step.end_date.split('T')[0] : ''}
-                                                                                        disabled={!isActive}
+                                                                                        disabled={stepBusy || !isActive}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { end_date: e.target.value })}
                                                                                         className="w-full text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none transition-colors"
                                                                                     />
@@ -844,10 +734,12 @@ const TrafficManagement: React.FC = () => {
                                                                                     <select
                                                                                         value={step.responsible_id || ''}
                                                                                         onChange={(e) => handleUpdateTimelineStep(step.id, { responsible_id: e.target.value })}
-                                                                                        disabled={!isActive && !isCompleted}
+                                                                                        disabled={ownersUnavailable || stepBusy || (!isActive && !isCompleted)}
                                                                                         className="w-full text-sm py-2.5 pl-10 pr-4 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral focus:border-brand-coral outline-none appearance-none transition-colors cursor-pointer"
                                                                                     >
-                                                                                        <option value="">Selecione...</option>
+                                                                                        <option value="">{ownersUnavailable ? 'Equipe indisponível' : 'Selecione...'}</option>
+                                                                                    {step.responsible_id && !appUsers.some(u=>u.id===step.responsible_id) &&
+                                                                                        <option value={step.responsible_id}>Responsável fora da lista</option>}
                                                                                         {appUsers.map(u => (
                                                                                             <option key={u.id} value={u.id}>{u.full_name || u.email || 'Usuário Sem Nome'}</option>
                                                                                         ))}
@@ -887,7 +779,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         <input
                                                                                                             type="checkbox"
                                                                                                             checked={isChecked}
-                                                                                                            disabled={!isActive}
+                                                                                                            disabled={stepBusy || !isActive}
                                                                                                             onChange={() => handleToggleChecklist(step.id, item, step.checklist_data)}
                                                                                                             className="appearance-none w-5 h-5 rounded border-2 border-slate-500 checked:bg-brand-coral checked:border-brand-coral transition-all cursor-pointer"
                                                                                                         />
@@ -907,9 +799,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-4 tracking-wider">Observações</label>
                                                                                     <textarea
                                                                                         rows={12}
-                                                                                        value={step.observations || ''}
-                                                                                        onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
-                                                                                        disabled={!isActive && !isCompleted}
+                                                                                        value={drafts[step.id] ?? step.observations ?? ''}
+                                                                                        onChange={e => { const text=e.target.value; setDrafts(prev=>({...prev,[step.id]:text})); }}
+                                                                                        disabled={stepBusy || (!isActive && !isCompleted)}
                                                                                         placeholder="Adicione notas estratégicas..."
                                                                                         className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
@@ -945,7 +837,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         <input
                                                                                                             type="checkbox"
                                                                                                             checked={isChecked}
-                                                                                                            disabled={!isActive}
+                                                                                                            disabled={stepBusy || !isActive}
                                                                                                             onChange={() => handleToggleChecklist(step.id, item, step.checklist_data)}
                                                                                                             className="appearance-none w-5 h-5 rounded border-2 border-slate-500 checked:bg-brand-coral checked:border-brand-coral transition-all cursor-pointer"
                                                                                                         />
@@ -965,9 +857,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-4 tracking-wider">Observações</label>
                                                                                     <textarea
                                                                                         rows={12}
-                                                                                        value={step.observations || ''}
-                                                                                        onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
-                                                                                        disabled={!isActive && !isCompleted}
+                                                                                        value={drafts[step.id] ?? step.observations ?? ''}
+                                                                                        onChange={e => { const text=e.target.value; setDrafts(prev=>({...prev,[step.id]:text})); }}
+                                                                                        disabled={stepBusy || (!isActive && !isCompleted)}
                                                                                         placeholder="Adicione notas estratégicas..."
                                                                                         className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
@@ -1003,7 +895,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         <input
                                                                                                             type="checkbox"
                                                                                                             checked={isChecked}
-                                                                                                            disabled={!isActive}
+                                                                                                            disabled={stepBusy || !isActive}
                                                                                                             onChange={() => handleToggleChecklist(step.id, item, step.checklist_data)}
                                                                                                             className="appearance-none w-5 h-5 rounded border-2 border-slate-500 checked:bg-brand-coral checked:border-brand-coral transition-all cursor-pointer"
                                                                                                         />
@@ -1023,9 +915,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-4 tracking-wider">Observações</label>
                                                                                     <textarea
                                                                                         rows={12}
-                                                                                        value={step.observations || ''}
-                                                                                        onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
-                                                                                        disabled={!isActive && !isCompleted}
+                                                                                        value={drafts[step.id] ?? step.observations ?? ''}
+                                                                                        onChange={e => { const text=e.target.value; setDrafts(prev=>({...prev,[step.id]:text})); }}
+                                                                                        disabled={stepBusy || (!isActive && !isCompleted)}
                                                                                         placeholder="Adicione notas estratégicas..."
                                                                                         className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
@@ -1061,7 +953,7 @@ const TrafficManagement: React.FC = () => {
                                                                                                         <input
                                                                                                             type="checkbox"
                                                                                                             checked={isChecked}
-                                                                                                            disabled={!isActive}
+                                                                                                            disabled={stepBusy || !isActive}
                                                                                                             onChange={() => handleToggleChecklist(step.id, item, step.checklist_data)}
                                                                                                             className="appearance-none w-5 h-5 rounded border-2 border-slate-500 checked:bg-brand-coral checked:border-brand-coral transition-all cursor-pointer"
                                                                                                         />
@@ -1081,9 +973,9 @@ const TrafficManagement: React.FC = () => {
                                                                                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-4 tracking-wider">Observações</label>
                                                                                     <textarea
                                                                                         rows={12}
-                                                                                        value={step.observations || ''}
-                                                                                        onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
-                                                                                        disabled={!isActive && !isCompleted}
+                                                                                        value={drafts[step.id] ?? step.observations ?? ''}
+                                                                                        onChange={e => { const text=e.target.value; setDrafts(prev=>({...prev,[step.id]:text})); }}
+                                                                                        disabled={stepBusy || (!isActive && !isCompleted)}
                                                                                         placeholder="Adicione notas estratégicas..."
                                                                                         className="flex-1 w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                     />
@@ -1095,22 +987,27 @@ const TrafficManagement: React.FC = () => {
                                                                                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-3 tracking-wider">Observações</label>
                                                                                 <textarea
                                                                                     rows={4}
-                                                                                    value={step.observations || ''}
-                                                                                    onChange={(e) => handleUpdateTimelineStep(step.id, { observations: e.target.value })}
-                                                                                    disabled={!isActive && !isCompleted}
+                                                                                    value={drafts[step.id] ?? step.observations ?? ''}
+                                                                                    onChange={e => { const text=e.target.value; setDrafts(prev=>({...prev,[step.id]:text})); }}
+                                                                                    disabled={stepBusy || (!isActive && !isCompleted)}
                                                                                     placeholder="Adicione notas sobre esta etapa..."
                                                                                     className="w-full text-sm p-4 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-brand-coral outline-none resize-none placeholder:text-slate-600"
                                                                                 />
                                                                             </div>
                                                                         )}
 
-                                                                        {/* Footer Actions - Corporate Style */}
+                                                                        {drafts[step.id] !== undefined && <div className="flex items-center gap-2 mt-3">
+                                                                                <button className="c4-primary" disabled={stepBusy} onClick={()=>void saveStep(step.id,{observations:drafts[step.id]})}>Salvar observações</button>
+                                                                                <button className="c4-secondary" disabled={stepBusy} onClick={()=>discardDraft(step.id)}>Descartar alterações</button>
+                                                                            </div>}
+                                                                            {/* Footer Actions - Corporate Style */}
                                                                         <div className="flex flex-wrap gap-3 items-center justify-between mt-8 pt-6 border-t border-slate-200 dark:border-neutral-800/50">
                                                                             <div>
                                                                                 <button
                                                                                     onClick={(e) => {
                                                                                         e.stopPropagation();
-                                                                                        setTaskContext({ campaignName: campaign.name || '', stepLabel: config.label });
+                                                                                        if (!trafficProject) return;
+                                                                                        setTaskContext({ campaignName: campaign.name || '', stepLabel: config.label, deliveryId:trafficProject.id, campaignId:campaign.id, stepId:step.id });
                                                                                         setShowTaskModal(true);
                                                                                     }}
                                                                                     className="flex items-center gap-2 px-4 py-2 text-slate-600 dark:text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors text-xs font-bold uppercase tracking-wider"
@@ -1121,11 +1018,11 @@ const TrafficManagement: React.FC = () => {
                                                                             </div>
 
                                                                             <div className="flex gap-3">
-                                                                                {isCompleted && (
-                                                                                    <button
+                                                                                {isCompleted && !timelineSteps[campaign.id].some(other=>other.order_index>step.order_index && other.status==='completed') && (
+                                                                                    <button disabled={stepBusy}
                                                                                         onClick={(e) => {
                                                                                             e.stopPropagation();
-                                                                                            handleUndoStep(step, campaign.id);
+                                                                                            void handleUndoStep(step);
                                                                                         }}
                                                                                         className="px-6 py-2.5 border border-slate-600 text-slate-600 dark:text-slate-400 rounded-xl font-bold text-sm hover:bg-slate-800 hover:text-white transition-colors"
                                                                                     >
@@ -1137,7 +1034,7 @@ const TrafficManagement: React.FC = () => {
                                                                                     <button
                                                                                         onClick={(e) => {
                                                                                             e.stopPropagation();
-                                                                                            handleCompleteStep(step, campaign.id);
+                                                                                            void handleCompleteStep(step);
                                                                                         }}
                                                                                         className="flex items-center gap-2 px-8 py-2.5 bg-emerald-600 text-white rounded-xl font-bold text-sm hover:bg-emerald-500 transition-all shadow-lg shadow-emerald-900/20 transform hover:-translate-y-0.5"
                                                                                     >
@@ -1151,7 +1048,7 @@ const TrafficManagement: React.FC = () => {
                                                                                         onClick={(e) => {
                                                                                             e.stopPropagation();
                                                                                             if (confirm('Tem certeza que deseja concluir este projeto? A campanha será marcada como finalizada.')) {
-                                                                                                handleCompleteStep(step, campaign.id);
+                                                                                                void handleCompleteStep(step);
                                                                                             }
                                                                                         }}
                                                                                         className="c4-primary"
@@ -1231,7 +1128,7 @@ const TrafficManagement: React.FC = () => {
                             </button>
                             <button
                                 onClick={handleCreateCampaign}
-                                disabled={isCreating || !newCampaignName.trim()}
+                                disabled={!isOnboardingComplete || isCreating || !newCampaignName.trim()}
                                 className="w-full py-3 bg-brand-coral text-white rounded-xl font-bold hover:bg-red-500 shadow-lg shadow-brand-coral/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                             >
                                 {isCreating ? (
@@ -1278,6 +1175,7 @@ const TrafficManagement: React.FC = () => {
                     setShowTaskModal(false);
                     setTaskContext(null);
                 }}
+                trafficOrigin={taskContext ? {deliveryId:taskContext.deliveryId,campaignId:taskContext.campaignId,stepId:taskContext.stepId} : undefined}
                 projectId={Number(id)}
                 projectName={taskContext ? `[Tráfego] ${taskContext.campaignName} - ${taskContext.stepLabel}` : companyName}
                 onSave={() => {

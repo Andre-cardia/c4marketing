@@ -1,188 +1,24 @@
 import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import React, { useState, useEffect, useRef } from 'react';
-import {
-    MessageSquare, Plus, FileText, Upload, Send, Bot, User,
-    MoreHorizontal, Trash2, Search, Paperclip, Loader2, X, RefreshCw, Database
-} from 'lucide-react';
+import { MessageSquare, Plus, Upload, Send, Bot, User, Trash2, Loader2, Database } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
-import { supabase } from '../lib/supabase';
-import {
-    createChatSession, getChatSessions, getChatMessages, addChatMessage,
-    addToBrain, askBrain, ChatSession, ChatMessage, isTrafficSession, deleteChatSession,
-    updateChatSessionTitle
-} from '../lib/brain';
+import { useBrainChat, BrainNotice, addToBrain } from '../modules/brain/public';
 import { GenUIParser } from '../components/chat/GenUIParser';
 
 export default function BrainManager() {
     const { userRole, avatarUrl } = useUserRole();
-    const [sessions, setSessions] = useState<ChatSession[]>([]);
-    const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<ChatMessage[]>([]);
-    const [input, setInput] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
+    const {
+        sessions, currentSessionId, setCurrentSessionId, messages, input, setInput, isLoading, disabled,
+        isSessionsLoading, creating, busy, deletingSessionId, confirmDeleteId, handleNewChat,
+        handleDeleteSession, send, notice, retry,
+    } = useBrainChat('brain');
     const [isUploading, setIsUploading] = useState(false);
-    const [isSessionsLoading, setIsSessionsLoading] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
-    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-    // Initial Load
-    useEffect(() => {
-        loadSessions();
-    }, []);
-
-    // Load messages when session changes
-    useEffect(() => {
-        if (currentSessionId) {
-            loadMessages(currentSessionId);
-        } else {
-            setMessages([]);
-        }
-    }, [currentSessionId]);
-
-    // Auto-scroll to bottom of chat
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, isLoading]);
-
-    const loadSessions = async () => {
-        setIsSessionsLoading(true);
-        try {
-            const data = await getChatSessions();
-            const brainSessions = data.filter(s => !isTrafficSession(s));
-            setSessions(brainSessions);
-            if (brainSessions.length > 0 && !currentSessionId) {
-                setCurrentSessionId(brainSessions[0].id);
-            }
-        } catch (error) {
-            console.error('Failed to load sessions:', error);
-        } finally {
-            setIsSessionsLoading(false);
-        }
-    };
-
-    const loadMessages = async (sessionId: string) => {
-        setIsLoading(true);
-        try {
-            const data = await getChatMessages(sessionId);
-            setMessages(data);
-        } catch (error) {
-            console.error('Failed to load messages:', error);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleNewChat = async () => {
-        try {
-            const newSession = await createChatSession('Conversa: ' + new Date().toLocaleDateString('pt-BR'));
-            setSessions([newSession, ...sessions]);
-            setCurrentSessionId(newSession.id);
-            setMessages([]);
-        } catch (error) {
-            console.error('Failed to create session:', error);
-        }
-    };
-
-    const handleDeleteSession = async (sessionId: string) => {
-        if (confirmDeleteId !== sessionId) {
-            setConfirmDeleteId(sessionId);
-            setTimeout(() => setConfirmDeleteId((prev) => (prev === sessionId ? null : prev)), 3000);
-            return;
-        }
-        setConfirmDeleteId(null);
-        setDeletingSessionId(sessionId);
-        try {
-            await deleteChatSession(sessionId);
-            const remaining = sessions.filter((s) => s.id !== sessionId);
-            setSessions(remaining);
-            if (currentSessionId === sessionId) {
-                setCurrentSessionId(remaining[0]?.id ?? null);
-            }
-        } catch (err) {
-            console.error('Erro ao excluir sessão:', err);
-        } finally {
-            setDeletingSessionId(null);
-        }
-    };
-
-    const handleSendMessage = async (e?: React.FormEvent) => {
-        e?.preventDefault();
-        if (!input.trim() || isLoading) return;
-
-        let sessionId = currentSessionId;
-        const userMsgContent = input.trim();
-        setInput('');
-
-        if (!sessionId) {
-            setIsLoading(true);
-            try {
-                const newSession = await createChatSession('Conversa Estratégica');
-                setSessions([newSession, ...sessions]);
-                setCurrentSessionId(newSession.id);
-                sessionId = newSession.id;
-            } catch (err) {
-                console.error('Falha ao criar sessão:', err);
-                setIsLoading(false);
-                return;
-            }
-        }
-
-        const tempUserMsg: ChatMessage = {
-            id: 'temp-' + Date.now(),
-            session_id: sessionId,
-            role: 'user',
-            content: userMsgContent,
-            created_at: new Date().toISOString()
-        };
-        setMessages(prev => [...prev, tempUserMsg]);
-        setIsLoading(true);
-
-        try {
-            // 1. Persist user message
-            await addChatMessage(sessionId, 'user', userMsgContent);
-
-            // 2. Get AI response (Returns { answer, documents })
-            const response = await askBrain(userMsgContent, sessionId);
-
-            if (response.meta?.source === 'agenda') {
-                setMessages(prev => [...prev, { ...tempUserMsg, id: 'agenda-' + Date.now(),
-                    role: 'assistant', content: response.answer }]);
-                return;
-            }
-
-            // 2.1. Renomear sessão com sugestão do LLM (primeira mensagem)
-            const suggestedTitle = (response.meta?.suggested_session_title || '').trim();
-            if (suggestedTitle) {
-                // Persist to DB first (client-side fallback in case backend update failed)
-                updateChatSessionTitle(sessionId!, suggestedTitle).catch(err =>
-                    console.warn('[BrainManager] Failed to persist session title:', err)
-                );
-                setSessions(prev =>
-                    prev.map(s => (s.id === sessionId ? { ...s, title: suggestedTitle } : s))
-                );
-            }
-
-            // 3. Persist AI message (Access .answer)
-            await addChatMessage(sessionId, 'assistant', response.answer);
-
-            // 4. Reload messages to get final IDs and order
-            await loadMessages(sessionId);
-        } catch (error: any) {
-            console.error('Chat error:', error);
-            setMessages(prev => [...prev, {
-                id: 'err-' + Date.now(),
-                session_id: sessionId!,
-                role: 'assistant',
-                content: `❌ Erro: ${error?.message || 'Erro ao processar mensagem.'}`,
-                created_at: new Date().toISOString()
-            }]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
 
     const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -193,8 +29,7 @@ export default function BrainManager() {
             const text = await file.text();
             await addToBrain(text, { fileName: file.name, type: 'upload' });
             alert('Arquivo processado e adicionado ao cérebro com sucesso!');
-        } catch (error) {
-            console.error('Upload error:', error);
+        } catch {
             alert('Falha ao processar arquivo.');
         } finally {
             setIsUploading(false);
@@ -219,7 +54,7 @@ export default function BrainManager() {
                 <aside className="hidden md:flex w-72 border-r border-slate-200 dark:border-neutral-800 flex-col bg-slate-50/50 dark:bg-neutral-950/70">
                     <div className="p-4 border-b border-slate-200 dark:border-neutral-800 shadow-sm dark:shadow-none bg-white dark:bg-transparent">
                         <button
-                            onClick={handleNewChat}
+                            onClick={handleNewChat} disabled={isSessionsLoading || creating || !!deletingSessionId}
                             className="c4-primary w-full"
                         >
                             <Plus size={16} /> Nova Conversa
@@ -244,7 +79,7 @@ export default function BrainManager() {
                                         }`}
                                 >
                                     <button
-                                        onClick={() => setCurrentSessionId(session.id)}
+                                        onClick={() => setCurrentSessionId(session.id)} disabled={creating}
                                         className="flex-1 min-w-0 flex items-center gap-3 text-left"
                                     >
                                         <MessageSquare size={14} className={`shrink-0 ${currentSessionId === session.id ? 'opacity-100' : 'opacity-40'}`} />
@@ -252,7 +87,7 @@ export default function BrainManager() {
                                     </button>
                                     <button
                                         onClick={(e) => { e.stopPropagation(); handleDeleteSession(session.id); }}
-                                        disabled={deletingSessionId === session.id}
+                                        disabled={busy(session.id)}
                                         className={`shrink-0 p-1 rounded transition-colors disabled:opacity-40 ${confirmDeleteId === session.id
                                             ? 'text-rose-500 bg-rose-500/15 hover:bg-rose-500/25'
                                             : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100'
@@ -318,7 +153,7 @@ export default function BrainManager() {
 
                     {/* Messages */}
                     <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar bg-white/40 dark:bg-black/10">
-                        {messages.length === 0 && !isLoading ? (
+                        {messages.length === 0 && !isLoading && !notice ? (
                             <div className="h-full flex flex-col items-center justify-center text-center">
                                 <div className="p-6 bg-slate-100 dark:bg-neutral-800/20 rounded-full border border-slate-200 dark:border-neutral-800 mb-4 shadow-inner">
                                     <Database size={40} className="text-slate-300 dark:text-neutral-700" />
@@ -373,9 +208,9 @@ export default function BrainManager() {
                         <div ref={messagesEndRef} />
                     </div>
 
-                    {/* Input Area */}
+                    <BrainNotice notice={notice} retry={retry} />
                     <footer className="p-4 bg-white/80 dark:bg-black/40 border-t border-slate-200 dark:border-neutral-800 backdrop-blur-sm">
-                        <form onSubmit={handleSendMessage} className="max-w-4xl mx-auto flex gap-3">
+                        <form onSubmit={send} className="max-w-4xl mx-auto flex gap-3">
                             <div className="relative flex-1 group">
                                 <input
                                     type="text"
@@ -383,13 +218,13 @@ export default function BrainManager() {
                                     onChange={(e) => setInput(e.target.value)}
                                     placeholder="Pergunte ao Cérebro Corporativo..."
                                     className="w-full bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-neutral-600 rounded-c4 px-5 py-3.5 text-sm focus:outline-none focus:border-brand-coral/50 focus:ring-1 focus:ring-brand-coral/20 transition-all shadow-sm dark:shadow-none"
-                                    disabled={isLoading}
+                                    disabled={disabled}
                                 />
                                 <div className="absolute inset-0 rounded-c4 border border-brand-coral/0 group-focus-within:border-brand-coral/20 pointer-events-none transition-all"></div>
                             </div>
                             <button
                                 type="submit"
-                                disabled={isLoading || !input.trim()}
+                                disabled={disabled || !input.trim()}
                                 className="bg-brand-coral hover:bg-brand-coral/90 disabled:opacity-50 text-white px-5 rounded-c4 transition-all shadow-lg shadow-brand-coral/20 flex items-center justify-center shrink-0"
                             >
                                 <Send size={18} />

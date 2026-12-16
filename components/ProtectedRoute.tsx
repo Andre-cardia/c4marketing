@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useUserRole } from '../lib/UserRoleContext';
-import { canAccess, homeFor, type ProtectedPath } from '../lib/navigation';
+import { canAccess, homeFor, withClientReturn, type ProtectedPath } from '../lib/navigation';
 
 interface ProtectedRouteProps {
     children: React.ReactNode;
@@ -9,15 +9,15 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, path }) => {
-    const { userRole, loading } = useUserRole();
-    const { state, key } = useLocation();
+    const { userRole, profileId, loading } = useUserRole();
+    const { state, key, pathname, search } = useLocation();
     const [dismissed, setDismissed] = useState<string>();
 
     if (loading) {
         return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400">Carregando...</div>;
     }
 
-    if (!userRole) return <Navigate to="/" replace />;
+    if (!userRole) return <Navigate to={withClientReturn('/', pathname+search)} replace />;
 
     if (!canAccess(userRole, path)) {
         return <Navigate to={homeFor(userRole)} replace state={{ accessDenied: true }} />;
@@ -31,7 +31,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, path }) => {
                     <button className="font-bold underline" onClick={() => setDismissed(key)}>Fechar</button>
                 </div>
             )}
-            <React.Fragment key={userRole}>{children}</React.Fragment>
+            <React.Fragment key={userRole + profileId}>{children}</React.Fragment>
         </>
     );
 };

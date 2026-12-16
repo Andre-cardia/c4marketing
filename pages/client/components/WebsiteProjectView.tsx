@@ -27,7 +27,7 @@ export const WebsiteProjectView: React.FC<WebsiteProjectViewProps> = ({ project,
         // Fallback mapping if DB uses different strings
         if (status === 'completed') return STATUS_FLOW.length - 1;
         if (status === 'in_progress') return 1; // Assuming design phase
-        return 0; // Default start
+        return -1;
     };
 
     return (
@@ -43,47 +43,7 @@ export const WebsiteProjectView: React.FC<WebsiteProjectViewProps> = ({ project,
             </div>
 
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 relative z-10">
-                {/* KPI Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    <div className="bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#1E293B] p-5 rounded-xl relative overflow-hidden group hover:border-[#334155] transition-all">
-                        <div className="absolute top-0 right-0 p-5 opacity-5 group-hover:opacity-10 transition-opacity">
-                            <LayoutTemplate size={80} className="text-[#F06C6C] transform translate-x-4 -translate-y-4" />
-                        </div>
-                        <div className="relative z-10">
-                            <p className="text-slate-500 text-xs font-bold mb-2 uppercase tracking-wider font-montserrat">Semanas de Desenvolvimento</p>
-                            <div className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-[#F06C6C]/10 flex items-center justify-center">
-                                    <LayoutTemplate className="text-[#F06C6C] w-4 h-4" />
-                                </div>
-                                {/* Simple calculation for dev weeks */}
-                                {Math.floor((Date.now() - new Date(project.created_at).getTime()) / (1000 * 60 * 60 * 24 * 7)) + 1}
-                            </div>
-                        </div>
-                        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-[#1E293B] text-[10px] text-slate-500 flex items-center gap-1 font-medium">
-                            <TrendingUp size={12} className="text-[#F06C6C]" />
-                            <span>Progresso do Projeto</span>
-                        </div>
-                    </div>
-
-                    <div className="bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#1E293B] p-5 rounded-xl relative overflow-hidden group hover:border-[#334155] transition-all">
-                        <div className="absolute top-0 right-0 p-5 opacity-5 group-hover:opacity-10 transition-opacity">
-                            <Globe size={80} className="text-blue-500 transform translate-x-4 -translate-y-4" />
-                        </div>
-                        <div className="relative z-10">
-                            <p className="text-slate-500 text-xs font-bold mb-2 uppercase tracking-wider font-montserrat">Sites em Produção</p>
-                            <div className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center">
-                                    <Globe className="text-blue-500 w-4 h-4" />
-                                </div>
-                                {websites.length}
-                            </div>
-                        </div>
-                        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-[#1E293B] text-[10px] text-slate-500 flex items-center gap-1 font-medium">
-                            <TrendingUp size={12} className="text-blue-500" />
-                            <span>Domínios Ativos</span>
-                        </div>
-                    </div>
-                </div>
+                <p className="text-sm">Sites cadastrados · {websites.length} · Entregues · {websites.filter(w => w.status === 'delivered' || w.status === 'completed').length}</p>
 
                 {/* Websites List */}
                 <div>
@@ -109,7 +69,7 @@ export const WebsiteProjectView: React.FC<WebsiteProjectViewProps> = ({ project,
                                                     <Globe size={20} />
                                                 </div>
                                                 <div>
-                                                    <h3 className="text-lg font-bold text-slate-900 dark:text-white font-montserrat">{site.domain || 'Dominio Pendente'}</h3>
+                                                    <h3 className="text-lg font-bold text-slate-900 dark:text-white font-montserrat">{site.name || site.domain || 'Site sem nome'}</h3>
                                                     {site.domain && (
                                                         <a href={`https://${site.domain}`} target="_blank" rel="noopener noreferrer" className="text-xs text-[#F06C6C] hover:underline flex items-center gap-1">
                                                             {site.domain}
@@ -117,7 +77,7 @@ export const WebsiteProjectView: React.FC<WebsiteProjectViewProps> = ({ project,
                                                     )}
                                                 </div>
                                             </div>
-                                            <span className="text-xs font-mono text-slate-500 self-start md:self-center">{new Date(site.created_at).toLocaleDateString()}</span>
+                                            <span className="text-xs font-mono text-slate-500 self-start md:self-center">{Number.isFinite(Date.parse(site.created_at)) ? new Date(site.created_at).toLocaleDateString('pt-BR') : 'Data não informada'}</span>
                                         </div>
 
                                         {/* Status Timeline */}

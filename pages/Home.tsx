@@ -1,8 +1,9 @@
 import { useUserRole } from '../lib/UserRoleContext';
-import { homeFor } from '../lib/navigation';
+import { homeFor, clientDeliveryPath, withClientReturn } from '../lib/navigation';
 import React, { useState, useEffect } from 'react';
 import { supabase, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { parseFormPath, withFormReturn } from '../modules/externalForms/public';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { AccessLayout, PasswordField } from '../components/AccessLayout';
 
@@ -16,6 +17,9 @@ const Home: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const portalPath = clientDeliveryPath(params.get('returnTo'));
+  const formPath = parseFormPath(params.get('returnTo'))?.path;
   const { userRole, loading: checkingAccess, accessError } = useUserRole();
   const loginError = error || (mode === 'login' && !successMessage ? accessError : null);
 
@@ -45,8 +49,8 @@ const Home: React.FC = () => {
       void supabase.auth.signOut({ scope: 'local' }).catch(() => null);
       return;
     }
-    if (userRole) navigate(homeFor(userRole), { replace: true });
-  }, [checkingAccess, accessError, userRole, mode, successMessage, navigate]);
+    if (userRole) navigate(formPath ?? (userRole === 'cliente' && portalPath ? portalPath : homeFor(userRole)), { replace: true });
+  }, [checkingAccess, accessError, userRole, mode, successMessage, navigate, formPath, portalPath]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,7 +119,7 @@ const Home: React.FC = () => {
     setSuccessMessage(null);
 
     try {
-      const redirectTo = `${window.location.origin}/recover-password`;
+      const redirectTo = window.location.origin + withClientReturn(withFormReturn('/recover-password', formPath ?? null), portalPath);
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
       if (error) throw error;
       setSuccessMessage('E-mail de recuperação enviado! Verifique sua caixa de entrada.');
@@ -137,6 +141,8 @@ const Home: React.FC = () => {
 
   return (
     <AccessLayout title={mode === 'login' ? 'Entrar' : mode === 'register' ? 'Primeiro acesso' : 'Recuperar senha'}>
+      {portalPath && mode === 'login' && <p>Entre com a conta vinculada ao contrato para consultar a entrega.</p>}
+      {formPath && mode === 'login' && <p>Entre com a conta vinculada ao contrato para continuar no formulário.</p>}
       {loginError && <p role="alert">{loginError}</p>}
       {successMessage && <p role="status">{successMessage}</p>}
       {mode === 'forgot' && <p>Informe seu e-mail para receber o link de recuperação.</p>}

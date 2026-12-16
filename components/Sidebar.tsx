@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    LayoutDashboard, Briefcase, FileText, Users, Calendar, Brain, Moon, Sun,
+    LayoutDashboard, Briefcase, FileText, FileCheck2, Users, Calendar, Brain, Moon, Sun,
     PanelLeftClose, PanelLeftOpen, Menu, X, BarChart3, Target, LogOut, Activity,
     MessageSquare, SquareKanban, type LucideIcon,
 } from 'lucide-react';
@@ -11,18 +11,20 @@ import { useTheme } from '../lib/ThemeContext';
 import { supabase } from '../lib/supabase';
 
 const navItems = [
-    { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
-    { label: 'Projetos', icon: Briefcase, path: '/projects' },
-    { label: 'Agenda', icon: Calendar, path: '/meetings' },
-    { label: 'Propostas', icon: FileText, path: '/proposals' },
-    { label: 'CRM', icon: SquareKanban, path: '/crm' },
-    { label: 'Chat CRM', icon: MessageSquare, path: '/crm-chat' },
-    { label: 'Financeiro', icon: BarChart3, path: '/commercial-dashboard' },
-    { label: 'Segundo Cérebro', icon: Brain, path: '/brain' },
-    { label: 'Agente Tráfego', icon: Target, path: '/traffic-agent' },
-    { label: 'Telemetria IA', icon: Activity, path: '/brain-telemetry' },
-    { label: 'Usuários', icon: Users, path: '/users' },
-] satisfies { label: string; icon: LucideIcon; path: ProtectedPath }[];
+    { group:'Rotina', label:'Hoje', icon:LayoutDashboard, path:'/dashboard' },
+    { group:'Rotina', label:'Agenda', icon:Calendar, path:'/meetings' },
+    { group:'Execução', label:'Projetos', icon:Briefcase, path:'/projects' },
+    { group:'Atendimento', label:'CRM', icon:SquareKanban, path:'/crm' },
+    { group:'Atendimento', label:'Chat CRM', icon:MessageSquare, path:'/crm-chat' },
+    { group:'Comercial', label:'Propostas', icon:FileText, path:'/proposals' },
+    { group:'Comercial', label:'Contratos', icon:FileCheck2, path:'/contracts' },
+    { group:'Comercial', label:'Financeiro', icon:BarChart3, path:'/commercial-dashboard' },
+    { group:'Assistentes', label:'Segundo Cérebro', icon:Brain, path:'/brain' },
+    { group:'Assistentes', label:'Agente Tráfego', icon:Target, path:'/traffic-agent' },
+    { group:'Administração', label:'Usuários', icon:Users, path:'/users' },
+    { group:'Administração', label:'Telemetria IA', icon:Activity, path:'/brain-telemetry' },
+] satisfies { group:string; label:string; icon:LucideIcon; path:ProtectedPath }[];
+const groups = [...new Set(navItems.map(item => item.group))];
 
 export default function Sidebar() {
     const [collapsed, setCollapsed] = useState(() => localStorage.getItem('c4-nav') === 'compact');
@@ -63,13 +65,20 @@ export default function Sidebar() {
                 {mobile && <button aria-label="Fechar menu" onClick={() => drawer.current?.close()}><X /></button>}
             </div>
             <nav aria-label="Menu principal">
-                {navItems.filter(item => canAccess(userRole, item.path)).map(({ label, path, icon: Icon }) => (
-                    <button key={path} aria-label={label} title={label}
-                        aria-current={pathname === path || pathname.startsWith(path + '/') ? 'page' : undefined}
-                        onClick={() => go(path)}>
-                        <Icon /><span>{label}</span>
-                    </button>
-                ))}
+                {groups.map(group => {
+                    const allowed = navItems.filter(item => item.group === group && canAccess(userRole,item.path));
+                    if (!allowed.length) return null;
+                    return <div key={group} className="c4-nav-group" role="group" aria-label={group}>
+                        <span className="c4-nav-label">{group}</span>
+                        {allowed.map(({label,path,icon:Icon}) => (
+                            <button key={path} aria-label={label} title={label}
+                                aria-current={pathname === path || pathname.startsWith(path + '/') ? 'page' : undefined}
+                                onClick={() => go(path)}>
+                                <Icon /><span>{label}</span>
+                            </button>
+                        ))}
+                    </div>;
+                })}
             </nav>
             <div className="c4-menu-foot">
                 {!mobile && (

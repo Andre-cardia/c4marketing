@@ -1,52 +1,62 @@
+import { activeProjectNames } from '../modules/operacao/public';
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Plus, RefreshCw, Video } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { agenda, Context, Meeting, when, timeOf } from '../lib/agenda';
 import { useUserRole } from '../lib/UserRoleContext';
-import { supabase } from '../lib/supabase';
+import { crmLeadChoices, crmLeadPath } from '../modules/comercial/public';
 import { canAccess } from '../lib/navigation';
 import AgendaBooking, { primary, secondary } from './AgendaBooking';
 
-function Association({ item, close }: { item: Meeting; close: (changed: boolean) => void }) {
+function Association({ item, saving, setSaving, close }: {
+    item: Meeting;
+    saving: boolean;
+    setSaving: (saving: boolean) => void;
+    close: (changed: boolean) => void;
+}) {
     const { userRole } = useUserRole();
     const projects = canAccess(userRole, '/projects');
     const leads = canAccess(userRole, '/crm');
+    const [changed, setChanged] = useState(false);
     const [options, setOptions] = useState<{
         projects: { id: number; company_name: string }[];
-        leads: { id: string; name: string }[];
+        leads: { id: string; name: string; company_name: string }[];
     }>();
     const [error, setError] = useState('');
-    const [saving, setSaving] = useState(false);
     useEffect(() => {
         Promise.all([
-            projects
-                ? supabase
-                      .from('acceptances')
-                      .select('id,company_name')
-                      .eq('status', 'Ativo')
-                      .order('company_name')
-                : null,
-            leads ? supabase.from('crm_leads').select('id,name').is('archived_at', null).order('name') : null,
+            projects ? activeProjectNames() : null,
+            leads ? crmLeadChoices() : null,
         ])
             .then(([p, l]) => {
-                if (p?.error || l?.error) setError('Não foi possível carregar os vínculos.');
-                else setOptions({ projects: p?.data || [], leads: l?.data || [] });
+                setOptions({ projects: p || [], leads: l || [] });
             })
             .catch(() => setError('Erro ao consultar os vínculos.'));
     }, [projects, leads]);
     return (
         <form
-            className="space-y-3 text-sm"
+            className="space-y-3 text-sm" data-agenda-dirty={changed} onChange={() => setChanged(true)}
             onSubmit={async (e) => {
                 e.preventDefault();
+                if (saving) return;
                 const form = new FormData(e.currentTarget);
                 setSaving(true);
                 try {
-                    await agenda('associate', {
-                        id: item.id,
-                        ...(projects && { projectId: Number(form.get('project')) || null }),
-                        ...(leads && { leadId: form.get('lead') || null }),
+                    const projectId = Number(form.get('project')) || null;
+                    const leadId = form.get('lead') || null;
+                    const changedProject = projects && projectId !== (item.project_id ?? null);
+                    const changedLead = leads && leadId !== (item.lead_id ?? null);
+                    if (!changedProject && !changedLead) return close(false);
+                    const { association } = await agenda('associate', {
+                        id: item.id, version: item.version,
+                        ...(changedProject && { projectId, previousProjectId: item.project_id ?? null }),
+                        ...(changedLead && { leadId, previousLeadId: item.lead_id ?? null }),
                     });
+                    if (association?.id !== item.id || association.version !== item.version
+                        || (changedLead && association.lead_id !== leadId)
+                        || (changedProject && association.project_id !== projectId)) {
+                        throw new Error('Alteração não confirmada. Atualize a agenda antes de tentar novamente.');
+                    }
                     close(true);
                 } catch (e) {
                     setError((e as Error).message);
@@ -66,6 +76,9 @@ function Association({ item, close }: { item: Meeting; close: (changed: boolean)
                                 defaultValue={item.project_id || ''}
                             >
                                 <option value="">Sem projeto</option>
+                                {item.project_id && !options.projects.some(p => p.id === item.project_id) && (
+                                    <option value={item.project_id}>Manter projeto anterior · #{item.project_id}</option>
+                                )}
                                 {options.projects.map((p) => (
                                     <option key={p.id} value={p.id}>
                                         {p.company_name} · #{p.id}
@@ -83,9 +96,12 @@ function Association({ item, close }: { item: Meeting; close: (changed: boolean)
                                 defaultValue={item.lead_id || ''}
                             >
                                 <option value="">Sem oportunidade</option>
+                                {item.lead_id && !options.leads.some(l => l.id === item.lead_id) && (
+                                    <option value={item.lead_id}>Manter oportunidade anterior</option>
+                                )}
                                 {options.leads.map((l) => (
                                     <option key={l.id} value={l.id}>
-                                        {l.name}
+                                        {l.name} · {l.company_name} · {l.id.slice(0, 8)}
                                     </option>
                                 ))}
                             </select>
@@ -97,7 +113,7 @@ function Association({ item, close }: { item: Meeting; close: (changed: boolean)
                 </>
             )}
             {error && <p role="alert">{error}</p>}
-            <button className={secondary} type="button" onClick={() => close(false)}>
+            <button disabled={saving} className={secondary} type="button" onClick={() => close(false)}>
                 Voltar
             </button>
         </form>
@@ -106,11 +122,15 @@ function Association({ item, close }: { item: Meeting; close: (changed: boolean)
 
 export default function AgendaPanel({ context }: { context?: Context }) {
     const { userRole } = useUserRole();
+    const [params] = useSearchParams();
+    const meeting = context ? null : params.get('meeting');
+    const selected = React.useRef<HTMLElement>(null);
     const [team, setTeam] = useState(false);
     const [history, setHistory] = useState(false);
     const [reload, setReload] = useState(0);
     const [list, setList] = useState<Meeting[]>([]);
     const [edit, setEdit] = useState<Meeting | 'new'>();
+    const [saving, setSaving] = useState(false);
     const [associate, setAssociate] = useState('');
     const [busy, setBusy] = useState(true);
     const [error, setError] = useState('');
@@ -135,15 +155,23 @@ export default function AgendaPanel({ context }: { context?: Context }) {
             active = false;
         };
     }, [team, history, reload, context?.projectId, context?.leadId]);
+    useEffect(() => {
+        if (busy || error || !meeting || !selected.current) return;
+        selected.current.focus();
+        selected.current.scrollIntoView({ block: 'center' });
+    }, [busy, error, meeting, list]);
     const cancel = async (item: Meeting) => {
         if (!confirm('Cancelar a reunião com ' + item.guest_name + ' e avisar os participantes?')) return;
         setBusy(true);
+        setSaving(true);
         try {
             await agenda('staffCancel', { id: item.id, version: item.version });
             refresh();
         } catch (e) {
             setError((e as Error).message);
             setBusy(false);
+        } finally {
+            setSaving(false);
         }
     };
     if (edit)
@@ -175,7 +203,11 @@ export default function AgendaPanel({ context }: { context?: Context }) {
             </div>
         );
     return (
-        <div className="space-y-4">
+        <fieldset disabled={saving} aria-busy={saving} className="min-w-0 space-y-4">
+            {!context && params.get('from') === 'today' &&
+                <Link className="text-sm underline" to="/dashboard" replace>Voltar a Hoje</Link>}
+            {!busy && !error && meeting !== null && !list.some(item => item.id === meeting) &&
+                <p role="status">A reunião solicitada não está disponível nesta lista. Confira o período ou atualize a agenda.</p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex gap-1 bg-neutral-100 dark:bg-neutral-800 p-1 rounded-xl text-sm">
                     {['Próximas', 'Histórico'].map((label, i) => (
@@ -230,8 +262,12 @@ export default function AgendaPanel({ context }: { context?: Context }) {
                 list.map((item) => (
                     <article
                         key={item.id}
-                        className="space-y-4 p-5 rounded-2xl border bg-white dark:bg-neutral-900 dark:border-neutral-800"
+                        ref={item.id === meeting ? selected : undefined}
+                        aria-current={item.id === meeting ? 'true' : undefined}
+                        tabIndex={item.id === meeting ? -1 : undefined}
+                        className="space-y-4 p-5 rounded-2xl border bg-white dark:bg-neutral-900 dark:border-neutral-800 aria-[current=true]:ring-2 aria-[current=true]:ring-brand-coral"
                     >
+                        {item.id === meeting && <p className="text-sm font-bold">Reunião selecionada</p>}
                         <div className="flex flex-wrap justify-between gap-3 items-center">
                             <div className="min-w-0 break-words space-y-1">
                                 <p className="font-bold text-sm text-brand-coral">
@@ -247,7 +283,6 @@ export default function AgendaPanel({ context }: { context?: Context }) {
                                         item.notice_pending && 'E-mail pendente',
                                         item.sync_pending && 'Google pendente',
                                         item.project_id && 'Projeto #' + item.project_id,
-                                        item.lead_id && 'CRM',
                                     ]
                                         .filter(Boolean)
                                         .join(' · ')}
@@ -263,6 +298,8 @@ export default function AgendaPanel({ context }: { context?: Context }) {
                         {associate === item.id ? (
                             <Association
                                 item={item}
+                                saving={saving}
+                                setSaving={setSaving}
                                 close={(changed) => {
                                     setAssociate('');
                                     if (changed) refresh();
@@ -270,6 +307,9 @@ export default function AgendaPanel({ context }: { context?: Context }) {
                             />
                         ) : (
                             <div className="flex flex-wrap gap-2">
+                                {!saving && item.lead_id && canAccess(userRole, '/crm') && (
+                                    <Link className={secondary} to={crmLeadPath(item.lead_id)}>Abrir lead no CRM</Link>
+                                )}
                                 <button className={secondary} onClick={() => setAssociate(item.id)}>
                                     Vincular
                                 </button>
@@ -289,6 +329,6 @@ export default function AgendaPanel({ context }: { context?: Context }) {
                 ))
             )}
             {list.length === 200 && <p className="text-sm">Exibindo as primeiras 200 reuniões.</p>}
-        </div>
+        </fieldset>
     );
 }

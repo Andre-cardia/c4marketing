@@ -1,17 +1,20 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { clearCommercialSession } from './commercialSession';
+import { clearDeliverySession } from './deliverySession';
 import { supabase } from './supabase';
-import { isUserRole, type UserRole } from './navigation';
+import { confirmedProfile } from '../modules/identidade/public';
+import { type UserRole } from './navigation';
 
 interface Profile {
     userRole: UserRole | null;
     fullName: string | null;
-    taskAssignee: string | null;
+    profileId: string | null;
     avatarUrl: string | null;
     email: string | null;
 }
 
 const emptyProfile: Profile = {
-    userRole: null, fullName: null, taskAssignee: null, avatarUrl: null, email: null,
+    userRole: null, fullName: null, profileId: null, avatarUrl: null, email: null,
 };
 
 interface UserRoleContextType extends Profile {
@@ -86,21 +89,17 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 throw new Error('Sessão inválida');
             }
 
-            const { data, error } = await supabase.from('app_users')
-                .select('role, name, full_name, avatar_url')
-                .eq('email', user.email)
-                .single();
+            const data = await confirmedProfile(user.id, user.email);
             if (!current()) return;
-            if (error && error.code !== 'PGRST116') throw error;
-            if (error || !isUserRole(data?.role)) {
+            if (!data) {
                 setProfile(emptyProfile);
                 setAccessError('Sua conta não tem um perfil de acesso válido. Fale com a administração da C4.');
                 return;
             }
             identity.current = user.id;
             setProfile({
-                userRole: data.role, fullName: data.full_name, avatarUrl: data.avatar_url,
-                taskAssignee: data.name || data.full_name,
+                userRole: data.role, fullName: data.full_name || data.name, avatarUrl: data.avatar_url || null,
+                profileId: data.id,
                 email: user.email,
             });
             setAccessError(null);
@@ -120,6 +119,8 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void fetchUserRole();
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT') {
+                clearCommercialSession();
+                clearDeliverySession();
                 clearTimeout(timer);
                 generation.current++;
                 identity.current = null;
@@ -130,6 +131,10 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 if (event === 'TOKEN_REFRESHED' && refreshing.current) return;
                 generation.current++;
                 if (session?.user.id !== identity.current) {
+                    if (identity.current) {
+                        clearCommercialSession();
+                        clearDeliverySession();
+                    }
                     setProfile(emptyProfile);
                     setAccessError(null);
                     setLoading(true);

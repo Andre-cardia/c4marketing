@@ -29,6 +29,7 @@ type Signing = {
     sent?: boolean;
     accepted?: boolean;
     account?: boolean;
+    invitation?: { id: number; state: 'failed' | 'uncertain' | 'sent' };
     id?: number;
 };
 async function call(action: string, body: Record<string, unknown>): Promise<Signing> {
@@ -110,9 +111,10 @@ export function ContractSigning({ proposal, staff = false, close }: {
     const [checked, setChecked] = useState(false);
     const [downloaded, setDownloaded] = useState(false);
     const [editingAddress, setEditingAddress] = useState(false);
-    const [renewals, setRenewals] = useState<Record<string, string>>({});
-    const discounted = (proposal.services ?? []).filter((s): s is ProposalService =>
-        typeof s !== 'string' && !!s.introductoryRate
+    const [renewals, setRenewals] = useState<Record<number, string>>({});
+    const discounted = (proposal.services ?? []).flatMap((service, index) =>
+        typeof service !== 'string' && service?.introductoryRate
+            ? [{ service, item: index + 1 }] : []
     );
     const [dates, setDates] = useState(proposal.payment_dates ?? []);
     const [code, setCode] = useState('');
@@ -161,10 +163,15 @@ export function ContractSigning({ proposal, staff = false, close }: {
                 setMessage('Código enviado ao representante. Compartilhe o link da proposta com ele.');
                 setInfo(await call('inspect', { slug }));
             } else if (result.accepted) {
+                if (!Number.isSafeInteger(result.id) || result.id < 1) {
+                    throw new Error('Registro sem confirmação. Confira a proposta antes de repetir a assinatura.');
+                }
                 if (!result.account) {
-                    alert(
-                        'Contrato registrado. Confira o acesso do cliente e a entrega do e-mail de recuperação.',
-                    );
+                    const status = result.invitation?.id === result.id ? result.invitation.state : undefined;
+                    const message = status === 'failed' ? 'O convite falhou. Retome o envio em Projetos.'
+                        : status === 'uncertain' ? 'Envio do convite incerto. Confira a entrega com o provedor.'
+                        : 'Confira a situação do convite em Projetos.';
+                    alert('Contrato ' + result.id + ' registrado. ' + message);
                 }
                 window.location.assign('/contracts/' + result.id);
             } else setInfo((prev) => ({ ...prev, ...result }));
@@ -268,14 +275,14 @@ export function ContractSigning({ proposal, staff = false, close }: {
                                 defaultValue={info.details?.dataPlan} placeholder='Finalidades, bases legais, dados, sistemas, retenção, transferências e responsáveis. Não inclua senhas.' />
                         </label>
                         <CommercialFields services={proposal.services ?? []} value={conditions} onChange={setConditions} />
-                        {discounted.map((s) => (
-                            <label className='block' key={s.id}>
-                                Desconto na renovação de {getProposalServiceLabel(s.id)}
+                        {discounted.map(({ service, item }) => (
+                            <label className='block' key={item}>
+                                Desconto na renovação de {getProposalServiceLabel(service.id)} · Item {item}
                                 <select
                                     className={field}
                                     required
-                                    value={renewals[s.id] ?? s.introductoryRate.renewal ?? ''}
-                                    onChange={(e) => setRenewals({ ...renewals, [s.id]: e.target.value })}
+                                    value={renewals[item] ?? service.introductoryRate?.renewal ?? ''}
+                                    onChange={(e) => setRenewals({ ...renewals, [item]: e.target.value })}
                                 >
                                     <option value=''>Escolha como renovar</option>
                                     <option value='regular'>Somente no contrato inicial</option>
@@ -499,18 +506,37 @@ export function ContractSigning({ proposal, staff = false, close }: {
     );
 }
 
-export function ClientContracts() {
+export function useClientContracts(enabled: boolean) {
     const [contracts, setContracts] = useState<{ acceptance_id: number; proposal_id: number }[]>([]);
+    const [unavailable, setUnavailable] = useState(false);
+    const [revision, setRevision] = useState(0);
     useEffect(() => {
+        if (!enabled) return;
+        let active = true;
+        setUnavailable(false);
         supabase.functions.invoke('contract-signing', { body: { action: 'mine' } })
-            .then(({ data }) => setContracts(data?.contracts || []));
-    }, []);
+            .then(({ data, error }) => {
+                if (!active) return;
+                if (error || data?.error || !Array.isArray(data?.contracts)) setUnavailable(true);
+                else setContracts(data.contracts);
+            }).catch(() => { if (active) setUnavailable(true); });
+        return () => { active = false; };
+    }, [revision, enabled]);
+    return { contracts, unavailable, refresh: () => setRevision(value => value + 1) };
+}
+
+export function ClientContracts({ contracts, unavailable, refresh }: ReturnType<typeof useClientContracts>) {
+    if (unavailable) return <p role="alert" className="p-3 text-sm">
+        Contratos indisponíveis. <button className="underline" onClick={refresh}>
+            Atualizar contratos
+        </button>
+    </p>;
     return (
         <>
             {contracts.map((c) => (
                 <details key={c.acceptance_id} className='p-3 mb-3 text-sm rounded-lg bg-white text-slate-800'>
                     <summary className='cursor-pointer font-bold mb-2'>
-                        Contrato da proposta {c.proposal_id}
+                        Contrato #{c.acceptance_id} · Proposta #{c.proposal_id}
                     </summary>
                     <SignedFiles id={c.acceptance_id} />
                 </details>

@@ -19,6 +19,7 @@ if (!isSupabaseConfigured) {
 
 // Use placeholders to prevent crash if env vars are missing
 const url = supabaseUrl || 'https://placeholder.supabase.co';
+export const supabaseOrigin = new URL(url).origin;
 const key = supabaseAnonKey || 'placeholder';
 
 export const supabase = createClient(url, key);

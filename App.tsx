@@ -25,11 +25,7 @@ const Consulting = lazy(() => import('./pages/services/Consulting'));
 const AIAgents = lazy(() => import('./pages/services/AIAgents'));
 const StrategyMeeting = lazy(() => import('./pages/services/traffic/StrategyMeeting'));
 const CampaignStage = lazy(() => import('./pages/services/traffic/CampaignStage'));
-const TrafficSurvey = lazy(() => import('./pages/external/TrafficSurvey'));
-const TrafficAccessForm = lazy(() => import('./pages/external/TrafficAccessForm'));
-const LandingPageSurvey = lazy(() => import('./pages/external/LandingPageSurvey'));
-const WebsiteSurvey = lazy(() => import('./pages/external/WebsiteSurvey'));
-const AccessGuideSurvey = lazy(() => import('./pages/external/AccessGuideSurvey'));
+const ExternalForm = lazy(() => import('./pages/external/ExternalForm'));
 const Account = lazy(() => import('./pages/Account'));
 const Meetings = lazy(() => import('./pages/Meetings'));
 const ClientDashboard = lazy(() => import('./pages/client/ClientDashboard'));
@@ -48,6 +44,7 @@ const protectedPages = {
   '/dashboard': <DashboardLayout><Dashboard /></DashboardLayout>,
   '/users': <DashboardLayout><Users /></DashboardLayout>,
   '/proposals/new': <DashboardLayout><CreateProposal /></DashboardLayout>,
+  '/contracts': <DashboardLayout><Proposals contracts /></DashboardLayout>,
   '/proposals': <DashboardLayout><Proposals /></DashboardLayout>,
   '/crm': <DashboardLayout><CRM /></DashboardLayout>,
   '/crm-chat': <DashboardLayout><CRMChat /></DashboardLayout>,
@@ -98,11 +95,7 @@ const App: React.FC = () => {
                 <Route path="/p/:slug" element={<ProposalView />} />
                 <Route path="/p/:slug/contract" element={<ContractView />} />
                 <Route path="/contracts/:id" element={<ContractView />} />
-                <Route path="/external/traffic-survey/:id" element={<TrafficSurvey />} />
-                <Route path="/external/traffic-access/:id" element={<TrafficAccessForm />} />
-                <Route path="/external/lp-survey/:id" element={<LandingPageSurvey />} />
-                <Route path="/external/website-survey/:id" element={<WebsiteSurvey />} />
-                <Route path="/external/access-guide/:id" element={<AccessGuideSurvey />} />
+                <Route path="/external/*" element={<ExternalForm />} />
 
                 {/* Protected Routes (Authenticated) */}
                 <Route path="/agenda" element={<Navigate to="/meetings" replace />} />

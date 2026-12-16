@@ -1,3 +1,6 @@
+import { dashboardDirectory, monthlyAccess, recentAccess, type AccessLog } from '../modules/identidade/public';
+import { activeProjectNames, manualProjects } from '../modules/operacao/public';
+import { taskIndicators, type Indicators, assigneeLabel, profileNotices, projectTasks, postNotice, removeNotice, type Task, type Notice } from '../modules/trabalho/public';
 import PageHeading from '../components/PageHeading';
 import DigitalClock from '../components/DigitalClock';
 import TaskChart from '../components/TaskChart';
@@ -8,9 +11,9 @@ import { formatDeadline, isAssignedTo, isOverdue, taskMetrics } from '../lib/tas
 import { canAccess } from '../lib/navigation';
 import React, { useEffect, useState, useMemo } from 'react';
 import NoticeCard from '../components/NoticeCard';
+import { ProjectDialog } from '../components/projects/ProjectDialog';
 import TaskModal from '../components/projects/TaskModal';
 import NoticeModal from '../components/NoticeModal';
-import { supabase } from '../lib/supabase';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
     Users, FileText, Calendar, ExternalLink, Plus, Bell, LayoutDashboard, ListTodo,
@@ -19,12 +22,13 @@ import {
 import { useUserRole } from '../lib/UserRoleContext';
 import { getCompanyDisplayName } from '../lib/utils';
 
-function Indicator({ icon: Icon, tone, title, value, detail }: {
-    icon: LucideIcon; tone: string; title: string; value: number | null; detail: string;
+function Indicator({ icon: Icon, tone, title, value, detail, action }: {
+    icon: LucideIcon; tone: string; title: string; value: number | null; detail: string; action?: () => void;
 }) {
     return (
         <div className="c4-panel c4-indicator">
             <h2><span data-tone={tone}><Icon size={21} /></span>{title}</h2>
+            {action && <button className="text-xs font-semibold underline" onClick={action}>Ver tarefas a vencer</button>}
             <p><strong>{value ?? '—'}</strong> {detail}</p>
         </div>
     );
@@ -38,49 +42,10 @@ interface Acceptance {
     status: string;
 }
 
-interface Notice {
-    id: string;
-    message: string;
-    author_name: string;
-    author_email: string;
-    priority: 'normal' | 'importante' | 'urgente';
-    created_at: string;
-}
-
-interface Task {
-    id: string;
-    title: string;
-    status: 'backlog' | 'in_progress' | 'approval' | 'done' | 'paused';
-    priority: 'low' | 'medium' | 'high';
-    due_date: string;
-    project_id: number;
-    description?: string;
-    assignee?: string;
-    attachment_url?: string;
-    attachments?: { name: string; url: string }[];
-    // Enriched field
-    project_name?: string;
-}
-
-type MonthlyCounts = { backlog: number; in_progress: number; approval: number; done: number };
-type Indicators = { active: number; deliveries: number; months: Record<string, MonthlyCounts> };
-
-interface AccessLog {
-    id: string;
-    user_id: string;
-    accessed_at: string;
-    user_email?: string;
-    user?: {
-        full_name: string;
-        avatar_url?: string;
-        email: string;
-    };
-}
-
 const Dashboard: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const { userRole, fullName, email, avatarUrl, loading: roleLoading } = useUserRole();
+    const { userRole, profileId, fullName, email, avatarUrl, loading: roleLoading } = useUserRole();
     const canViewProjects = canAccess(userRole, '/projects');
 
     const [summary, setSummary] = useState<Indicators | null>(null);
@@ -93,7 +58,7 @@ const Dashboard: React.FC = () => {
     const [upcomingBookings, setUpcomingBookings] = useState<Meeting[]>([]);
     const [accessLogs, setAccessLogs] = useState<AccessLog[]>([]);
     const [usersMap, setUsersMap] = useState<Map<string, any>>(new Map());
-    const [usersEmailMap, setUsersEmailMap] = useState<Map<string, any>>(new Map());
+    const [usersByAuthId, setUsersByAuthId] = useState<Map<string, any>>(new Map());
     const [loading, setLoading] = useState(true);
 
     const [loadError, setLoadError] = useState(false);
@@ -110,7 +75,8 @@ const Dashboard: React.FC = () => {
     const workReady = !loading && !loadError;
 
     // Modal States
-    const [showCriticalListModal, setShowCriticalListModal] = useState(false);
+    const [taskList, setTaskList] = useState<'upcoming' | 'critical' | null>(null);
+    const listedTasks = taskList === 'upcoming' ? metrics.upcoming : criticalTasks;
     const [selectedTaskForEdit, setSelectedTaskForEdit] = useState<Task | undefined>(undefined);
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
@@ -125,19 +91,30 @@ const Dashboard: React.FC = () => {
     // User Avatar Map
     const [userAvatars, setUserAvatars] = useState<{ [email: string]: string }>({});
 
-    const fetchAccessLogs = async () => {
-        const { data } = await supabase.from('access_logs').select('id, user_id, user_email, accessed_at').order('accessed_at', { ascending: false }).limit(100);
-        if (data) {
-            setAccessLogs(data);
+    const [accessError, setAccessError] = useState(false);
+    const [manualCount, setManualCount] = useState<number | null>(null);
+
+    useEffect(() => {
+        let current = true;
+        setManualCount(null);
+        setAccessError(false);
+        setAccessLogs([]);
+        if (userRole === 'gestor') {
+            recentAccess().then(rows => { if (current) setAccessLogs(rows); })
+                .catch(() => { if (current) setAccessError(true); });
         }
-    };
+        if (canViewProjects) {
+            manualProjects().then(rows => { if (current) setManualCount(rows.filter(p => !p.archived).length); })
+                .catch(() => { if (current) setManualCount(null); });
+        }
+        return () => { current = false; };
+    }, [userRole, profileId, canViewProjects]);
 
     useEffect(() => {
         void loadWork();
         void fetchUsers();
         void fetchNotices();
         void fetchUpcomingBookings();
-        if (userRole === 'gestor') void fetchAccessLogs();
     }, [userRole]);
 
     useEffect(() => {
@@ -158,24 +135,7 @@ const Dashboard: React.FC = () => {
         const loadMonth = async () => {
             setMonthlyLogs(null);
             setReportError(false);
-            const month = today.slice(0, 7);
-            const rows: AccessLog[] = [];
-            const first = month + '-01T00:00:00-03:00';
-            const next = new Date(first);
-            next.setUTCMonth(next.getUTCMonth() + 1);
-            while (!cancelled) {
-                const { data, error, count } = await supabase.from('access_logs')
-                    .select('id, user_id, user_email, accessed_at', { count: 'exact' })
-                    .gte('accessed_at', first).lt('accessed_at', next.toISOString())
-                    .order('accessed_at').order('id').range(rows.length, rows.length + 499);
-                if (cancelled) return;
-                if (error || !data || count === null || (!data.length && rows.length < count)) {
-                    setReportError(true);
-                    return;
-                }
-                rows.push(...data);
-                if (rows.length >= count) break;
-            }
+            const rows = await monthlyAccess(today.slice(0, 7), () => cancelled);
             if (!cancelled) setMonthlyLogs(rows);
         };
         void loadMonth().catch(() => { if (!cancelled) setReportError(true); });
@@ -187,19 +147,15 @@ const Dashboard: React.FC = () => {
         const uniqueUsers = new Set();
         return accessLogs
             .map(log => {
-                // Try finding user by ID (if app_users.id matches auth.id)
-                let user = usersMap.get(log.user_id);
-                // If not found, try by email (if log has email)
-                if (!user && log.user_email) {
-                    user = usersEmailMap.get(log.user_email);
-                }
+                // access_logs registra Auth. A chave do perfil pertence a outro domínio.
+                const user = usersByAuthId.get(log.user_id);
                 return {
                     ...log,
                     user
                 };
             })
             .filter(log => {
-                const userIdentifier = log.user?.id || log.user_email || log.user_id;
+                const userIdentifier = log.user_id;
                 if (uniqueUsers.has(userIdentifier)) {
                     return false;
                 }
@@ -207,40 +163,22 @@ const Dashboard: React.FC = () => {
                 return true;
             })
             .slice(0, 8); // Show top 8 unique recent users
-    }, [accessLogs, usersMap, usersEmailMap]);
+    }, [accessLogs, usersByAuthId]);
 
     const loadWork = async () => {
         setLoading(true);
         setLoadError(false);
         try {
             if (!canViewProjects) {
-                const { data, error } = await supabase.rpc('dashboard_task_indicators');
-                if (error || !data?.months || !Number.isInteger(data.active) || !Number.isInteger(data.deliveries)) {
-                    throw new Error('Indicadores indisponíveis');
-                }
-                setSummary(data);
+                setSummary(await taskIndicators());
                 return;
             }
-            const { data, error } = await supabase.from('acceptances')
-                .select('id, company_name, company_alias, status').eq('status', 'Ativo');
-            if (error || !data) throw error;
+            const data = await activeProjectNames();
             const projects: Acceptance[] = data.filter(p => p.status === 'Ativo').map(project => ({
                 ...project, company_display_name: getCompanyDisplayName(project.company_name, project.company_alias),
             }));
             const names = new Map(projects.map(project => [project.id, project.company_display_name]));
-            const rows: Task[] = [];
-            if (projects.length) {
-                for (;;) {
-                    const result = await supabase.from('project_tasks')
-                        .select('*', { count: 'exact' }).in('project_id', [...names.keys()])
-                        .order('id').range(rows.length, rows.length + 499);
-                    if (result.error || !result.data) throw result.error;
-                    const batch = result.data;
-                    rows.push(...batch);
-                    if (result.count == null || rows.length >= result.count) break;
-                    if (!batch.length) throw new Error('Lista incompleta');
-                }
-            }
+            const rows = await projectTasks([...names.keys()]);
             setAcceptances(projects);
             setTasks(rows.filter(task => names.has(task.project_id)).map(task => ({
                 ...task, project_name: names.get(task.project_id),
@@ -253,35 +191,38 @@ const Dashboard: React.FC = () => {
     };
 
     const fetchUsers = async () => {
-        const fields = userRole === 'gestor' ? 'id, name, full_name, email, avatar_url' : 'email, avatar_url';
-        const { data, error } = await supabase.from('app_users').select(fields);
+        const { data, error } = await dashboardDirectory(userRole);
         setDirectoryError(!!error || !data);
 
         // Build Avatar Map & Users Map
         if (data) {
             const map: { [email: string]: string } = {};
             const uMap = new Map();
-            const eMap = new Map();
+            const byAuth = new Map();
             data.forEach((u: any) => {
                 if (u.email && u.avatar_url) {
                     map[u.email] = u.avatar_url;
                 }
                 if (userRole !== 'gestor') return;
                 uMap.set(u.id, { ...u, full_name: u.full_name || u.name });
-                if (u.email) eMap.set(u.email, uMap.get(u.id));
+                if (u.auth_id) byAuth.set(u.auth_id, uMap.get(u.id));
             });
             setUserAvatars(map);
             setUsersMap(uMap);
-            setUsersEmailMap(eMap);
+            setUsersByAuthId(byAuth);
         }
     };
 
 
 
     const fetchNotices = async () => {
-        const { data, error } = await supabase.from('notices').select('*').order('created_at', { ascending: false }).limit(10);
-        setNoticesError(!!error);
-        if (data) setNotices(data);
+        try {
+            if (!profileId) throw new Error();
+            setNotices(await profileNotices(profileId));
+            setNoticesError(false);
+        } catch {
+            setNoticesError(true);
+        }
     };
 
     const fetchUpcomingBookings = async () => {
@@ -307,35 +248,18 @@ const Dashboard: React.FC = () => {
 
         if (!confirm('Tem certeza que deseja excluir este aviso?')) return;
 
-        const { error, count } = await supabase.from('notices').delete({ count: 'exact' }).eq('id', id);
-        if (error) {
-            console.error('Erro ao excluir aviso:', error);
-            alert('Erro ao excluir aviso. Tente novamente.');
-            return;
+        try {
+            await removeNotice(id);
+            setNotices(current => current.filter(n => n.id !== id));
+        } catch {
+            alert('Não foi possível confirmar a exclusão do aviso.');
         }
-        if (count === 0) {
-            alert('Não foi possível excluir o aviso. Verifique suas permissões.');
-            return;
-        }
-        setNotices(notices.filter(n => n.id !== id));
     };
 
-    const handleCreateNotice = async (message: string, priority: 'normal' | 'importante' | 'urgente') => {
-        if (!email || !fullName) return;
-
-        const { data, error } = await supabase.from('notices').insert([{
-            message,
-            priority,
-            author_name: fullName,
-            author_email: email,
-            created_at: new Date().toISOString()
-        }]).select();
-
-        if (data) {
-            setNotices([data[0], ...notices]);
-            setShowNoticeModal(false);
-            setNoticesCollapsed(false); // Auto-open when a new notice is created
-        }
+    const handleCreateNotice = async (message: string, priority: Notice['priority']) => {
+        const notice = await postNotice(message, priority, email, fullName);
+        setNotices(current => [notice, ...current]);
+        setNoticesCollapsed(false);
     };
 
     const handleOpenTask = (task: Task) => {
@@ -366,10 +290,15 @@ const Dashboard: React.FC = () => {
 
     return (
         <div>
-            <PageHeading section="Dashboard" title="Visão geral">
+            <PageHeading section="Rotina" title="Hoje">
+                {userRole === 'comercial'
+                    ? <button className="c4-primary" onClick={() => navigate('/crm')}>Retomar oportunidades</button>
+                    : canViewProjects && <button className="c4-primary" onClick={() => navigate('/projects')}>Abrir projetos</button>}
+                {canAccess(userRole, '/contracts') && userRole !== 'comercial' &&
+                    <button className="c4-secondary" onClick={() => navigate('/contracts?pending=1')}>Revisar contratos</button>}
                 <DigitalClock />
                 {userRole === 'gestor' && (
-                    <button className="c4-primary" onClick={() => setShowNoticeModal(true)} title="Novo Aviso">
+                    <button className="c4-secondary" onClick={() => setShowNoticeModal(true)} title="Novo Aviso">
                         <Plus size={17} />Novo aviso
                     </button>
                 )}
@@ -390,9 +319,11 @@ const Dashboard: React.FC = () => {
             <div className="c4-overview">
                 <div className="c4-indicators">
                     <Indicator icon={Briefcase} tone="blue" title="Projetos ativos"
-                        value={workReady ? summary?.active ?? acceptances.length : null} detail="em andamento" />
-                    <Indicator icon={Target} tone="green" title="Entregas"
-                        value={workReady ? summary?.deliveries ?? metrics.deliveries : null} detail="nos próximos 7 dias" />
+                        value={workReady ? (canViewProjects ? (manualCount === null ? null : acceptances.length + manualCount) : summary?.active ?? null) : null}
+                        detail={canViewProjects ? (manualCount === null ? 'Total indisponível' : 'em andamento, incluindo manuais') : 'em andamento com contrato'} />
+                    <Indicator icon={Target} tone="green" title="Tarefas a vencer"
+                        action={canViewProjects && workReady ? () => setTaskList('upcoming') : undefined}
+                        value={workReady ? (canViewProjects ? metrics.deliveries : summary?.deliveries ?? null) : null} detail="nos próximos 7 dias" />
                     {canViewProjects && (
                         <Indicator icon={ListTodo} tone="orange" title="Tarefas críticas"
                             value={workReady ? criticalTasks.length : null} detail="de alta prioridade" />
@@ -415,7 +346,7 @@ const Dashboard: React.FC = () => {
                                     <NoticeCard key={notice.id} id={notice.id} message={notice.message}
                                         authorName={notice.author_name} authorAvatar={userAvatars[notice.author_email]}
                                         timestamp={notice.created_at} priority={notice.priority}
-                                        canDelete={userRole === 'gestor'} onDelete={handleDeleteNotice} />
+                                        canDelete={userRole === 'gestor' && notice.visibility === 'team'} onDelete={handleDeleteNotice} />
                                 ))}
                             </div>
                         )
@@ -448,13 +379,13 @@ const Dashboard: React.FC = () => {
                                                         : stats.near ? 'Prazo próximo' : stats.undated ? 'Prazo pendente' : 'Em dia';
                                                     return (
                                                         <tr key={project.id}>
-                                                            <td>{project.company_display_name}</td>
+                                                            <td><span>{project.company_display_name}</span> · Contrato #{project.id}</td>
                                                             <td>{stats.active}</td>
                                                             <td><span className="c4-status" data-tone={stats.late ? 'red' : stats.near || stats.undated ? 'orange' : 'green'}>
                                                                 {alertText}
                                                             </span></td>
                                                             <td>
-                                                                <button onClick={() => navigate(`/projects?kanban=${project.id}`)} title="Ver Kanban">
+                                                                <button onClick={() => navigate(`/projects?kanban=${project.id}&from=today`)} aria-label={`Ver tarefas de ${project.company_display_name} · Contrato #${project.id}`} title="Ver Kanban">
                                                                     <LayoutDashboard size={16} />
                                                                 </button>
                                                             </td>
@@ -474,14 +405,14 @@ const Dashboard: React.FC = () => {
                             <section className="c4-panel c4-block">
                                 <div className="c4-block-head">
                                     <h2><ListTodo size={19} />Prioridades</h2>
-                                    <button disabled={!workReady} onClick={() => setShowCriticalListModal(true)}>Ver todas <ArrowRight size={15} /></button>
+                                    <button disabled={!workReady} onClick={() => setTaskList('critical')}>Ver todas <ArrowRight size={15} /></button>
                                 </div>
                                 {!workReady || !criticalTasks.length ? (
                                     <p className="c4-empty">{loading ? 'Carregando tarefas...' : loadError ?
                                         'Prioridades indisponíveis.' : 'Nenhuma tarefa crítica pendente.'}</p>
                                 ) : criticalTasks.slice(0, 5).map(task => (
                                     <button key={task.id} className="c4-item" onClick={() => handleOpenTask(task)}>
-                                        <span><strong>{task.title}</strong><small>{task.project_name}</small></span>
+                                        <span><strong>{task.title}</strong><small>{task.project_name} · Contrato #{task.project_id}</small></span>
                                         <time title={isOverdue(task, today) ? 'Prazo vencido' : undefined} className={isOverdue(task, today) ? 'c4-late' : ''}>
                                             <Clock size={13} />{formatDeadline(task.due_date)}
                                         </time>
@@ -500,7 +431,7 @@ const Dashboard: React.FC = () => {
                             ) : calendarLoading || !upcomingBookings.length ? (
                                 <p className="c4-empty">{calendarLoading ? 'Carregando agenda...' : 'Nenhuma reunião prevista para esta semana.'}</p>
                             ) : upcomingBookings.slice(0, 5).map(booking => (
-                                <button key={booking.id} className="c4-item" title="Ver na Agenda" onClick={() => navigate('/meetings')}>
+                                <button key={booking.id} className="c4-item" title="Ver na Agenda" onClick={() => navigate(`/meetings?meeting=${encodeURIComponent(booking.id)}&from=today`)}>
                                     <span className="c4-day">
                                         {new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone: zone, weekday: 'short' }).slice(0, 3)}
                                         <b>{new Date(booking.start_at).toLocaleDateString('pt-BR', { timeZone: zone, day: '2-digit' })}</b>
@@ -520,7 +451,8 @@ const Dashboard: React.FC = () => {
                                     <h2><Activity size={19} />Acessos recentes</h2>
                                     <button onClick={() => setShowAccessReportModal(true)}><FileText size={15} /> Relatório</button>
                                 </div>
-                                {enrichedAccessLogs.length === 0 && <p className="c4-empty">Nenhum acesso registrado.</p>}
+                                {accessError && <p role="alert">Acessos recentes indisponíveis.</p>}
+                                {!accessError && enrichedAccessLogs.length === 0 && <p className="c4-empty">Nenhum acesso registrado.</p>}
                                 {enrichedAccessLogs.map(log => {
                                     const date = new Date(log.accessed_at);
                                     const mins = Math.floor((Date.now() - date.getTime()) / 60000);
@@ -543,16 +475,17 @@ const Dashboard: React.FC = () => {
                 </div>
 
                 {/* Critical Tasks List Modal */}
-                {canViewProjects && showCriticalListModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+                {canViewProjects && taskList && (
+                    <ProjectDialog label={taskList === 'upcoming' ? 'Tarefas a vencer' : 'Tarefas críticas'}
+                        close={() => setTaskList(null)} className="w-[94vw] max-w-2xl bg-transparent">
                         <div className="bg-neutral-50 dark:bg-neutral-950 w-full max-w-2xl max-h-[80vh] rounded-c4 overflow-hidden flex flex-col shadow-2xl animate-in fade-in zoom-in duration-200 border border-neutral-800">
                             <div className="bg-white dark:bg-neutral-900 px-8 py-5 border-b border-slate-200 dark:border-neutral-800 flex justify-between items-center">
                                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
                                     <AlertTriangle className="text-red-500" />
-                                    Tarefas Críticas
+                                    {taskList === 'upcoming' ? 'Tarefas a vencer em 7 dias' : 'Tarefas Críticas'}
                                 </h2>
                                 <button
-                                    onClick={() => setShowCriticalListModal(false)}
+                                    aria-label="Fechar lista de tarefas" onClick={() => setTaskList(null)}
                                     className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full text-slate-400 transition-colors"
                                 >
                                     <X size={24} />
@@ -561,16 +494,16 @@ const Dashboard: React.FC = () => {
                             <div className="p-6 overflow-y-auto">
                                 {!workReady ? (
                                     <p>{loading ? 'Atualizando tarefas...' : 'Prioridades indisponíveis.'}</p>
-                                ) : criticalTasks.length === 0 ? (
-                                    <p className="text-center text-slate-400">Nenhuma tarefa crítica encontrada.</p>
+                                ) : listedTasks.length === 0 ? (
+                                    <p className="text-center text-slate-400">Nenhuma tarefa neste recorte.</p>
                                 ) : (
                                     <div className="space-y-4">
-                                        {criticalTasks.map(task => (
+                                        {listedTasks.map(task => (
                                             <div key={task.id} className="bg-white dark:bg-neutral-900 p-4 rounded-c4 shadow-sm border border-slate-200 dark:border-neutral-800 flex justify-between items-center group">
                                                 <div>
                                                     <h4 className="font-bold text-slate-800 dark:text-slate-200 text-lg">{task.title}</h4>
                                                     <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-sm text-slate-500 mt-1">
-                                                        <span className="font-bold text-brand-coral">{task.project_name}</span>
+                                                        <span className="font-bold text-brand-coral">{task.project_name} · Contrato #{task.project_id}</span>
                                                         <span className="hidden sm:inline">•</span>
                                                         <div className="flex items-center gap-1">
                                                             <Clock size={14} />
@@ -579,7 +512,7 @@ const Dashboard: React.FC = () => {
                                                         <span className="hidden sm:inline">•</span>
                                                         <div className="flex items-center gap-1">
                                                             <Users size={14} />
-                                                            {task.assignee || 'Sem responsável'}
+                                                            {assigneeLabel(task)}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -595,7 +528,7 @@ const Dashboard: React.FC = () => {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </ProjectDialog>
                 )}
 
                 {/* Edit Task Modal */}
@@ -605,7 +538,7 @@ const Dashboard: React.FC = () => {
                         onClose={handleCloseTaskModal}
                         projectId={selectedProjectId}
                         task={selectedTaskForEdit}
-                        projectName={selectedTaskForEdit?.project_name}
+                        projectName={`${selectedTaskForEdit?.project_name || 'Projeto'} · Contrato #${selectedProjectId}`}
                         onSave={loadWork}
                     />
                 )}
@@ -658,12 +591,9 @@ const Dashboard: React.FC = () => {
                                                 </td></tr>
                                             );
                                             const stats = (Array.from(usersMap.values()) as any[]).map(user => {
-                                                const userLogs = monthlyLogs.filter(l => {
-                                                    const matchesId = l.user_id === user.id;
-                                                    const matchesEmail = l.user_email && user.email && l.user_email === user.email;
-                                                    return matchesId || matchesEmail;
-                                                }).length;
-                                                const userTasks = tasks.filter(t => isAssignedTo(t.assignee, user.name || user.full_name));
+                                                const userLogs = monthlyLogs.filter(l =>
+                                                    l.user_id && l.user_id === user.auth_id).length;
+                                                const userTasks = tasks.filter(t => isAssignedTo(t.assignee_profile_id, user.id));
                                                 const totalTasks = userTasks.length;
                                                 const completed = userTasks.filter(t => t.status === 'done').length;
                                                 const overdue = userTasks.filter(t => isOverdue(t, today)).length;

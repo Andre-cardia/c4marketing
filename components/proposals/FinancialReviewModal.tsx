@@ -192,8 +192,8 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
             return 'Todas as parcelas precisam ter valor maior que zero.';
         }
 
-        if (Math.abs(allocatedTotal - reviewedNonRecurringTotal) > 0.01) {
-            return 'A soma das parcelas precisa fechar exatamente o valor nao recorrente.';
+        if (Math.round(allocatedTotal * 100) !== Math.round(reviewedNonRecurringTotal * 100)) {
+            return 'A soma das parcelas deve ser igual ao valor não recorrente.';
         }
 
         return null;
@@ -270,20 +270,21 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     <div>
                         <h2 id="financial-review-title" className="text-xl font-bold text-neutral-900 dark:text-white">Revisão financeira</h2>
                         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                            Ajuste os valores do contrato, o inicio da recorrencia e o cronograma de cobranca.
+                            Ajuste os valores, o início da recorrência e o cronograma de cobrança.
                         </p>
                     </div>
                     <button
                         type="button"
                         aria-label="Fechar revisão financeira"
-                        onClick={onClose}
+                        disabled={isSaving} onClick={onClose}
                         className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
                     >
                         <X size={22} />
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-6 space-y-6">
+                <form onSubmit={handleSubmit}>
+                    <fieldset disabled={isSaving} className="p-6 space-y-6 min-w-0">
                     <div className="grid gap-4 md:grid-cols-3">
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Empresa</span>
@@ -525,7 +526,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     <div className="flex gap-3">
                         <button
                             type="button"
-                            onClick={onClose}
+                            disabled={isSaving} onClick={onClose}
                             className="flex-1 rounded-c4 bg-neutral-100 dark:bg-neutral-800 px-4 py-3 font-bold text-neutral-600 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
                         >
                             Cancelar
@@ -535,9 +536,10 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                             disabled={!canSave}
                             className="flex-1 rounded-c4 bg-brand-coral px-4 py-3 font-bold text-white shadow-lg shadow-brand-coral/20 hover:bg-brand-coral/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                            {isSaving ? 'Salvando...' : 'Salvar revisao'}
+                            {isSaving ? 'Salvando...' : 'Salvar revisão'}
                         </button>
                     </div>
+                    </fieldset>
                 </form>
             </div>
         </div>

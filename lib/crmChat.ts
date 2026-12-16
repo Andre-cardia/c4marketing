@@ -311,7 +311,7 @@ async function parseInvokeError(error: any, fallback: string): Promise<string> {
   return details;
 }
 
-function isInvalidJwtMessage(message: string): boolean {
+export function isInvalidJwtMessage(message: string): boolean {
   const normalized = (message || '').toLowerCase();
   return normalized.includes('invalid jwt')
     || normalized.includes('jwt expired')
@@ -321,7 +321,9 @@ function isInvalidJwtMessage(message: string): boolean {
     || normalized.includes('sessao invalida')
     || normalized.includes('sessão inválida')
     || normalized.includes('sessao expirada')
-    || normalized.includes('sessão expirada');
+    || normalized.includes('sessão expirada')
+    || normalized.includes('sessão expirou')
+    || normalized.includes('sessao expirou');
 }
 
 function normalizeAccessToken(token?: string | null): string | null {
@@ -485,16 +487,39 @@ export async function fetchCRMChatConversations(): Promise<CRMChatConversation[]
   }));
 }
 
-export async function fetchCRMChatMessages(conversationId: string): Promise<CRMChatMessage[]> {
-  const { data, error } = await supabase
+const CHAT_PAGE_SIZE = 300;
+type MessageCursor = Pick<CRMChatMessage, 'sent_at' | 'id'>;
+export type ChatRecipient = Pick<CRMChatConversation, 'id' | 'instance_id' | 'contact_id'>;
+
+export function belongsToConversation(message: CRMChatMessage, target: ChatRecipient) {
+  return message.conversation_id === target.id
+    && message.instance_id === target.instance_id
+    && message.contact_id === target.contact_id;
+}
+
+export async function fetchCRMChatMessages(target: ChatRecipient, before?: MessageCursor) {
+  const query = supabase
     .from('crm_chat_messages')
     .select('*')
-    .eq('conversation_id', conversationId)
-    .order('sent_at', { ascending: true })
-    .limit(300);
+    .eq('conversation_id', target.id)
+    .order('sent_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(CHAT_PAGE_SIZE + 1);
 
+  // O cursor composto mantém a precisão do PostgreSQL e não se desloca com novas mensagens.
+  if (before) {
+    query.or(`sent_at.lt.${before.sent_at},and(sent_at.eq.${before.sent_at},id.lt.${before.id})`);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return (data || []) as CRMChatMessage[];
+  if (!Array.isArray(data) || data.some(row => !row?.id || !row.sent_at || !belongsToConversation(row, target))) {
+    throw new Error('Não foi possível confirmar o histórico desta conversa.');
+  }
+  return {
+    messages: (data as CRMChatMessage[]).slice(0, CHAT_PAGE_SIZE).reverse(),
+    hasOlder: data.length > CHAT_PAGE_SIZE,
+  };
 }
 
 export async function fetchCRMChatInstance(): Promise<CRMChatInstance | null> {
@@ -533,15 +558,43 @@ export async function fetchCRMChatUsers(): Promise<CRMChatUser[]> {
 }
 
 export async function updateCRMConversation(
-  conversationId: string,
-  payload: Partial<Pick<CRMChatConversation, 'lead_id' | 'assigned_user_id' | 'status' | 'subject' | 'unread_count'>>
+  target: ChatRecipient,
+  payload: Pick<CRMChatConversation, 'lead_id' | 'assigned_user_id' | 'status'>
 ) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('crm_chat_conversations')
     .update(payload)
-    .eq('id', conversationId);
+    .eq('id', target.id)
+    .eq('instance_id', target.instance_id)
+    .eq('contact_id', target.contact_id)
+    .select('id, instance_id, contact_id, lead_id, assigned_user_id, status, updated_at');
 
   if (error) throw error;
+  const row = data?.[0];
+  if (data?.length !== 1 || !row || row.id !== target.id
+    || row.instance_id !== target.instance_id || row.contact_id !== target.contact_id
+    || row.lead_id !== payload.lead_id || row.assigned_user_id !== payload.assigned_user_id
+    || row.status !== payload.status) {
+    throw new Error('Não foi possível confirmar o contexto salvo. Atualize a conversa e confira o vínculo.');
+  }
+  return row;
+}
+
+export async function markCRMConversationRead(observed: CRMChatConversation) {
+  const { data, error } = await supabase
+    .from('crm_chat_conversations')
+    .update({ unread_count: 0 })
+    .eq('id', observed.id)
+    .eq('instance_id', observed.instance_id)
+    .eq('contact_id', observed.contact_id)
+    .eq('last_message_at', observed.last_message_at)
+    .eq('updated_at', observed.updated_at)
+    .eq('unread_count', observed.unread_count)
+    .select('id, unread_count, updated_at');
+
+  if (error) throw error;
+  const row = data?.[0];
+  return data?.length === 1 && row?.id === observed.id && row.unread_count === 0 ? row : null;
 }
 
 export async function evolutionManagerInvoke<T>(body: Record<string, any>): Promise<T> {
@@ -580,10 +633,21 @@ export async function evolutionManagerInvoke<T>(body: Record<string, any>): Prom
 }
 
 export async function getEvolutionOverview(instanceId?: string): Promise<EvolutionOverview> {
-  return evolutionManagerInvoke<EvolutionOverview>({
+  const overview = await evolutionManagerInvoke<EvolutionOverview>({
     action: 'overview',
     instanceId: instanceId || null,
   });
+  // Uma resposta HTTP bem-sucedida pode vir sem o estado da integração.
+  // Deixe a tela manter as conversas já lidas e bloquear o envio.
+  const config = overview?.config;
+  if (!config || typeof config.isConfigured !== 'boolean'
+    || typeof config.hasApiBaseUrl !== 'boolean' || typeof config.hasApiKey !== 'boolean'
+    || typeof config.hasWebhookToken !== 'boolean'
+    || (config.webhookUrl != null && typeof config.webhookUrl !== 'string')
+    || (overview.instance !== null && !overview.instance?.id)) {
+    throw new Error('A integração de mensagens retornou dados incompletos. Atualize para tentar novamente.');
+  }
+  return overview;
 }
 
 export async function saveEvolutionInstance(payload: CRMChatInstanceFormState & { instanceId?: string | null; ensureRemote?: boolean }) {
@@ -615,8 +679,13 @@ export async function connectEvolutionInstance(
 export async function sendEvolutionText(payload: {
   conversationId: string;
   instanceId: string;
+  instanceName: string;
+  senderNumber: string | null;
+  contactId: string;
+  recipientJid: string;
+  recipientNumber: string;
   text: string;
-  leadId?: string | null;
+  leadId: string | null;
 }) {
   return evolutionManagerInvoke<{ provider?: Record<string, any> | null; message?: CRMChatMessage | null }>({
     action: 'send_text',

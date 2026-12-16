@@ -267,11 +267,11 @@ export const GenUIParser: React.FC<GenUIParserProps> = ({ content }) => {
                                     )}
                                 </div>
                                 <h3 className="text-3xl font-light text-white tracking-tight">{data.value || 'N/A'}</h3>
-                                {data.trend && (
+                                {(data.trend || data.subtitle) && (
                                     <div className="mt-4 flex items-center gap-2">
-                                        <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${isPositive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}`}>
+                                        {data.trend && <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${isPositive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}`}>
                                             {data.trend}
-                                        </span>
+                                        </span>}
                                         {data.subtitle && <span className="text-xs text-slate-500 font-medium uppercase tracking-wide">{data.subtitle}</span>}
                                     </div>
                                 )}

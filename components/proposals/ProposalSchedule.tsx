@@ -24,22 +24,22 @@ export default function ProposalSchedule({ services, duration }: { services: Pro
                     <strong>{money(monthly)} por mês</strong>
                 </div>
             ))}
-            {recurring.length > 1 && recurring.map(service => {
+            {recurring.length > 1 && recurring.map((service,index) => {
                 const intro = service.introductoryRate;
                 return (
-                    <p key={service.id}>
+                    <p key={service.id+index}>
                         <strong>{getProposalServiceLabel(service.id)}</strong> · {money(getRecurringAmount(service))} por mês
                         {intro && `, com redução para ${money(intro.price)} até a ${intro.months}ª parcela`}.
                     </p>
                 );
             })}
-            {services.map(service => {
+            {services.map((service,index) => {
                 const label = getProposalServiceLabel(service.id);
-                if (service.complimentary) return <p key={service.id}><strong>{label}</strong> · Cortesia, sem custo adicional.</p>;
+                if (service.complimentary) return <p key={service.id+index}><strong>{label}</strong> · Cortesia, sem custo adicional.</p>;
                 const amount = getSetupAmount(service);
                 if (!amount) return null;
                 return (
-                    <div key={service.id}>
+                    <div key={service.id+index}>
                         <strong>{label}</strong> · Pagamento único de {money(amount)}.
                         <p>{servicePaymentTerms(service)}</p>
                     </div>

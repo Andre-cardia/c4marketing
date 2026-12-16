@@ -1,15 +1,20 @@
+import { ProjectQueueLink, ProjectService } from '../../components/projects/ProjectQueue';
+import { DeliveryCard } from '../../components/projects/DeliveryCard';
+import { setReviewedStatus, CopyFormLink } from '../../modules/externalForms/public';
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useSearchParams, useParams } from 'react-router-dom';
 import PageHeading from '../../components/PageHeading';
 import { ArrowLeft, Globe, Send, CheckCircle, Settings, Users, Plus, Edit, Eye, MessageSquare, Trash2, PenTool, LayoutTemplate, Share2, Activity } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { specializedProject, createWebsite, changeWebsite, listWebsites } from '../../modules/operacao/public';
 import SurveyAnswersModal from './website/SurveyAnswersModal';
 import AccessGuideModal from '../../components/AccessGuideModal';
-import { getCompanyDisplayName } from '../../lib/utils';
+
 
 interface WebsiteProject {
     id: string;
     acceptance_id: string;
+    survey_version: number;
+    access_version: number;
     survey_status: 'pending' | 'completed';
     account_setup_status: 'pending' | 'completed';
     briefing_status: 'pending' | 'completed';
@@ -26,6 +31,14 @@ interface Website {
 
 const WebsiteManagement: React.FC = () => {
     const { id } = useParams<{ id: string }>();
+    const [params] = useSearchParams();
+    const delivery = params.get('delivery');
+    return <ProjectService><ServiceWorkspace key={id + ':' + delivery} id={id || ''} delivery={delivery} /></ProjectService>;
+};
+
+const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | null }) => {
+    const [unavailable, setUnavailable] = useState(false);
+    const [validation, setValidation] = useState<'idle' | 'saving' | 'failed'>('idle');
     const [companyName, setCompanyName] = useState<string>('');
     const [webProject, setWebProject] = useState<WebsiteProject | null>(null);
     const [websites, setWebsites] = useState<Website[]>([]);
@@ -33,81 +46,61 @@ const WebsiteManagement: React.FC = () => {
     const [showSurveyModal, setShowSurveyModal] = useState(false);
     const [showAccessGuideModal, setShowAccessGuideModal] = useState(false);
 
-    // Shared Fetch Function
+    const [pending, setPending] = useState(false);
+    const [writeError,setWriteError] = useState('');
+    const generation = React.useRef(0);
     const loadProjectData = async () => {
-        if (!id) return;
+        const seq = ++generation.current;
+        setLoading(true);
+        setWriteError('');
+        setUnavailable(false);
+        setPending(false);
         try {
-            // 1. Get Company Name
-            const { data: acceptance } = await supabase
-                .from('acceptances')
-                .select('company_name, company_alias')
-                .eq('id', id)
-                .single();
-
-            if (acceptance) setCompanyName(getCompanyDisplayName(acceptance.company_name, acceptance.company_alias));
-
-            // 2. Get Website Project
-            const { data: webData } = await supabase
-                .from('website_projects')
-                .select('*')
-                .eq('acceptance_id', id)
-                .single();
-
-            if (webData) {
-                setWebProject(webData);
-                // 3. Fetch Websites
-                const { data: sitesData } = await supabase
-                    .from('websites')
-                    .select('*')
-                    .eq('website_project_id', webData.id)
-                    .order('created_at', { ascending: false });
-
-                if (sitesData) setWebsites(sitesData);
-
-            } else {
-                // Create default project if not exists
-                const { data: newWeb } = await supabase
-                    .from('website_projects')
-                    .insert([{ acceptance_id: id }])
-                    .select()
-                    .single();
-
-                if (newWeb) setWebProject(newWeb);
-            }
-
-        } catch (error) {
-            console.error('Error loading data:', error);
+            const result = await specializedProject(id, delivery, 'website');
+            if (seq !== generation.current) return false;
+            if (result.state === 'unavailable') throw new Error();
+            if (result.state === 'pending') { setPending(true); return false; }
+            setCompanyName(result.company);
+            const sites = await listWebsites(result.project.id);
+            if (seq !== generation.current) return false;
+            setWebProject(result.project);
+            setWebsites(sites);
+            return true;
+        } catch {
+            if (seq === generation.current) setUnavailable(true);
+            return false;
         } finally {
-            setLoading(false);
+            if (seq === generation.current) setLoading(false);
         }
     };
 
-    // Initial Load
     useEffect(() => {
-        loadProjectData();
-    }, [id]);
+        void loadProjectData();
+        return () => { ++generation.current; };
+    }, [id, delivery]);
 
     // Handler to refresh data when opening modal
     const handleOpenSurveyModal = async () => {
-        await loadProjectData(); // Refresh data first
+        if (!await loadProjectData()) return;
         setShowSurveyModal(true);
     };
 
     const handleOpenAccessGuideModal = async () => {
-        await loadProjectData();
+        if (!await loadProjectData()) return;
         setShowAccessGuideModal(true);
     };
 
     const handleUpdateStatus = async (field: 'survey_status' | 'account_setup_status' | 'briefing_status', value: 'completed' | 'pending') => {
-        if (!webProject) return;
-
-        const { error } = await supabase
-            .from('website_projects')
-            .update({ [field]: value })
-            .eq('id', webProject.id);
-
-        if (!error) {
-            setWebProject({ ...webProject, [field]: value });
+        if (!webProject || validation !== 'idle') return;
+        setValidation('saving');
+        setShowSurveyModal(false);
+        setShowAccessGuideModal(false);
+        try {
+            const confirmed = await setReviewedStatus('website_projects', webProject, id, field, value);
+            setWebProject(prev => prev && { ...prev, ...confirmed });
+            setValidation('idle');
+        } catch {
+            setValidation('failed');
         }
     };
 
@@ -117,40 +110,24 @@ const WebsiteManagement: React.FC = () => {
         const pageName = prompt("Nome do Novo Site (ex: Site Institucional):");
         if (!pageName) return;
 
-        const { data, error } = await supabase
-            .from('websites')
-            .insert([{
-                website_project_id: webProject.id,
-                name: pageName,
-                status: 'content_received'
-            }])
-            .select()
-            .single();
-
-        if (data) {
-            setWebsites([data, ...websites]);
-        }
+        try {
+            const site = await createWebsite(webProject.id,pageName.trim());
+            setWebsites(old => [site,...old]);
+        } catch { setWriteError('Não foi possível confirmar a criação do site.'); }
     };
 
-    const handleUpdatePageStatus = async (pageId: string, newStatus: Website['status']) => {
-        const { error } = await supabase
-            .from('websites')
-            .update({ status: newStatus })
-            .eq('id', pageId);
-
-        if (!error) {
-            setWebsites(websites.map(p => p.id === pageId ? { ...p, status: newStatus } : p));
-        }
+    const change = async (pageId:string,status?:Website['status']) => {
+        const page = websites.find(w => w.id===pageId);
+        if (!webProject || !page) return;
+        try {
+            await changeWebsite(webProject.id,page,status);
+            setWebsites(old => status ? old.map(w => w.id===pageId ? {...w,status} : w) : old.filter(w => w.id!==pageId));
+        } catch { setWriteError('Alteração do site não confirmada.'); }
     };
-
-    const handleDeletePage = async (pageId: string) => {
-        if (!confirm('Tem certeza que deseja apagar este Site?')) return;
-
-        const { error } = await supabase.from('websites').delete().eq('id', pageId);
-        if (!error) {
-            setWebsites(websites.filter(p => p.id !== pageId));
-        }
-    }
+    const handleUpdatePageStatus = change;
+    const handleDeletePage = (id:string) => {
+        if (confirm('Tem certeza que deseja apagar este site?')) void change(id);
+    };
 
     const STATUS_FLOW = [
         { id: 'content_received', label: 'Recebimento de Conteúdos', icon: File },
@@ -166,15 +143,35 @@ const WebsiteManagement: React.FC = () => {
     const isSetupComplete = webProject?.account_setup_status === 'completed' && webProject?.briefing_status === 'completed';
 
     if (loading) return <div className="py-24 text-center">Carregando...</div>;
+    if (validation === 'saving') return <div role="status" className="py-24 text-center">Conferindo a alteração…</div>;
+    if (validation === 'failed') return <div role="alert" className="c4-panel p-6 space-y-4">
+        <p>Não foi possível confirmar a alteração. Confira as respostas atuais antes de validar.</p>
+        <button className="c4-secondary" onClick={() => {
+            setLoading(true);
+            setValidation('idle');
+            void loadProjectData();
+        }}>Consultar versão atual</button>
+    </div>;
+    if (pending) return <div className="c4-panel p-6 space-y-4">
+        <p role="status">Preparando a entrega. Ainda não há dados para exibir.</p>
+        <button className="c4-secondary" onClick={loadProjectData}>Tentar novamente</button>
+    </div>;
+    if (unavailable) return <div className="c4-panel p-6 space-y-4" role="alert">
+        <p>Não foi possível abrir esta entrega. Confira se o projeto está ativo.</p>
+        <button className="c4-secondary" onClick={loadProjectData}>Tentar novamente</button>
+        <ProjectQueueLink full />
+    </div>;
 
     return (
         <div className="c4-service">
-            <PageHeading section={<Link to="/projects"><ArrowLeft size={15} />Projetos</Link>}
+            <PageHeading section={<ProjectQueueLink />}
                 title="Sites" description={companyName}>
                 <button className="c4-primary" onClick={handleCreateWebsite}>
                     <Plus size={17} />Novo site
                 </button>
             </PageHeading>
+            {writeError && <p role="alert">{writeError}{' '}<button className="underline" onClick={loadProjectData}>Consultar versão atual</button></p>}
+            <DeliveryCard contract={id} service="website" delivery={webProject?.id ?? delivery}/>
             <div className="c4-service-grid">
                     {/* 1. Survey */}
                     <div className="c4-panel p-5 xl:p-7">
@@ -189,17 +186,7 @@ const WebsiteManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/website-survey/${webProject?.id}`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Send size={16} />
-                                    Enviar Pesquisa
-                                </button>
+                                <CopyFormLink form="website-survey" project={webProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
@@ -263,17 +250,7 @@ const WebsiteManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/access-guide/${webProject?.id}?type=website`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Settings size={16} />
-                                    Enviar Guia de Acesso
-                                </button>
+                                <CopyFormLink form="website-access" project={webProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">

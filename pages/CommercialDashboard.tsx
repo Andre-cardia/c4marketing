@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import PageHeading from '../components/PageHeading';
 import { useUserRole } from '../lib/UserRoleContext';
 import {
@@ -8,6 +9,9 @@ import {
 } from 'lucide-react';
 import {
     fetchCommercialContext,
+    commercialMonth,
+    commercialReport,
+    FinancialReadError,
     chatWithDirector,
     CommercialContext,
     MonthlyMetrics,
@@ -131,7 +135,7 @@ const RevenueBarChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => 
             {/* Bars */}
             {months.map((m, i) => {
                 const x = padding.left + (i * chartW / 12) + barGap / 2;
-                const recurringValue = m.isForecast ? m.forecastMRR : m.mrr;
+                const recurringValue = m.mrr;
                 const mrrHeight = (recurringValue / maxVal) * chartH;
                 const setupHeight = (m.setupRevenue / maxVal) * chartH;
                 const totalHeight = mrrHeight + setupHeight;
@@ -147,7 +151,7 @@ const RevenueBarChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => 
                         {/* Setup (top) */}
                         <rect x={x} y={y} width={barWidth} height={setupHeight}
                             rx={3} fill="#3b82f6" opacity={0.8}>
-                            <title>{`${m.monthLabel} - Setup: ${formatCurrency(m.setupRevenue)}`}</title>
+                            <title>{`${m.monthLabel} - Avulsos: ${formatCurrency(m.setupRevenue)}`}</title>
                         </rect>
                         {/* Month label */}
                         <text x={x + barWidth / 2} y={height - 8} textAnchor="middle"
@@ -160,7 +164,7 @@ const RevenueBarChart: React.FC<{ months: MonthlyMetrics[] }> = ({ months }) => 
             <rect x={width - 180} y={8} width={10} height={10} rx={2} fill="#10b981" />
             <text x={width - 166} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Recorrente</text>
             <rect x={width - 100} y={8} width={10} height={10} rx={2} fill="#3b82f6" />
-            <text x={width - 86} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Setup</text>
+            <text x={width - 86} y={17} className="fill-neutral-500 dark:fill-neutral-400 text-[10px]">Avulsos</text>
         </svg>
     );
 };
@@ -454,31 +458,39 @@ const CommercialChatbot: React.FC<{
 // ─── Main Page Component ─────────────────────────────────────────────────────
 
 const CommercialDashboard: React.FC = () => {
-    const { loading: roleLoading } = useUserRole();
+    const { loading: roleLoading, userRole } = useUserRole();
 
-    const currentYear = new Date().getFullYear();
-    const [selectedYear, setSelectedYear] = useState(currentYear);
-    const [comparisonYear, setComparisonYear] = useState<number | undefined>(currentYear - 1);
-    const [context, setContext] = useState<CommercialContext | null>(null);
-    const [loading, setLoading] = useState(true);
-
+    const currentYear = Number(commercialMonth().slice(0, 4));
+    const [params, setParams] = useSearchParams();
+    const validYear = (year: number) => Number.isInteger(year) && year <= currentYear && year > currentYear - 5;
+    const year = Number(params.get('year'));
+    const selectedYear = validYear(year) ? year : currentYear;
+    const compare = Number(params.get('compare') ?? currentYear - 1);
+    const comparisonYear = validYear(compare) && compare !== selectedYear ? compare : undefined;
+    const period = (year: number, comparison?: number) => new URLSearchParams({
+        year: String(year), compare: comparison && comparison !== year ? String(comparison) : '',
+    });
+    const [sending, setSending] = useState(false);
+    const [receipt, setReceipt] = useState('');
+    const [result, setResult] = useState<CommercialContext | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [attempt, setAttempt] = useState(0);
+    const context = result?.year === selectedYear && result.comparisonYear === comparisonYear ? result : null;
+    const loading = !context && !error;
     const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
     useEffect(() => {
-        loadData();
-    }, [selectedYear, comparisonYear]);
-
-    const loadData = async () => {
-        setLoading(true);
-        try {
-            const data = await fetchCommercialContext(selectedYear, comparisonYear);
-            setContext(data);
-        } catch (e) {
-            console.error('Erro ao carregar dados comerciais:', e);
-        } finally {
-            setLoading(false);
-        }
-    };
+        let active = true;
+        setResult(null);
+        setError(null);
+        fetchCommercialContext(selectedYear, comparisonYear).then(data => {
+            if (active) setResult(data);
+        }).catch(reason => {
+            if (active) setError(reason instanceof FinancialReadError
+                ? reason.message : 'A agenda financeira está indisponível.');
+        });
+        return () => { active = false; };
+    }, [selectedYear, comparisonYear, attempt]);
 
     if (roleLoading) {
         return (
@@ -491,43 +503,6 @@ const CommercialDashboard: React.FC = () => {
     return (
         <div className="space-y-8">
             <PageHeading section="Comercial" title="Financeiro">
-                    <button
-                        onClick={async () => {
-                            if (!context) return;
-                            const content = `
-Relatório Financeiro - ${selectedYear}
-MRR Atual: ${formatCompact(context.currentMRR)} (Crescimento: ${context.mrrGrowth}%)
-Receita Acumulada: ${formatCompact(context.accumulatedRevenue)}
-ARR (Run Rate): ${formatCompact(context.actualARR)}
-Conversão Média: ${context.averageConversionRate}%
-Churn Médio: ${context.averageChurnRate}%
-Clientes Ativos: ${context.currentActiveClients}
-
-Detalhamento Mensal:
-${context.months.map(m =>
-                                `- ${m.monthLabel}: MRR ${formatCurrency(m.mrr)}, Receita ${formatCurrency(m.totalRevenue)}, Novos ${m.newContracts}, Churn ${m.churnedContracts}`
-                            ).join('\n')}
-                                `.trim();
-
-                            try {
-                                alert('Salvando dados no cérebro... Aguarde.');
-                                await import('../lib/brain').then(m => m.addToBrain(content, {
-                                    source: 'CommercialDashboard',
-                                    year: selectedYear,
-                                    type: 'report'
-                                }));
-                                alert('✅ Dados salvos no Cérebro com sucesso!');
-                            } catch (e) {
-                                alert('❌ Erro ao salvar no cérebro.');
-                                console.error(e);
-                            }
-                        }}
-                        className="c4-primary self-end" disabled={!context || loading}
-                    >
-                        <Bot size={16} />
-                        Salvar no Cérebro
-                    </button>
-
                 {/* Year selectors */}
                 <div className="flex items-center gap-3">
                     <div className="flex flex-col gap-1">
@@ -535,7 +510,10 @@ ${context.months.map(m =>
                         <div className="relative">
                             <select
                                 aria-label="Exercício" value={selectedYear}
-                                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                                onChange={(e) => {
+                                    const next = Number(e.target.value);
+                                    setParams(period(next, comparisonYear), { replace: true });
+                                }}
                                 className="appearance-none bg-white min-h-11 px-4 pr-9 text-sm font-medium cursor-pointer"
                             >
                                 {years.map(y => <option key={y} value={y}>{y}</option>)}
@@ -549,7 +527,7 @@ ${context.months.map(m =>
                         <div className="relative">
                             <select
                                 aria-label="Comparar com" value={comparisonYear || ''}
-                                onChange={(e) => setComparisonYear(e.target.value ? Number(e.target.value) : undefined)}
+                                onChange={(e) => setParams(period(selectedYear, Number(e.target.value)), { replace: true })}
                                 className="appearance-none bg-white min-h-11 px-4 pr-9 text-sm font-medium cursor-pointer"
                             >
                                 <option value="">Nenhum</option>
@@ -559,7 +537,32 @@ ${context.months.map(m =>
                         </div>
                     </div>
                 </div>
+                <button
+                    onClick={async () => {
+                        if (!context || sending) return;
+                        setSending(true);
+                        setReceipt('');
+                        try {
+                            const content = commercialReport(context);
+                            await import('../lib/brain').then(m => m.addToBrain(content, {
+                                source: 'CommercialDashboard',
+                                year: selectedYear,
+                                type: 'report'
+                            }));
+                            setReceipt(`Relatório de ${selectedYear} salvo no Cérebro.`);
+                        } catch {
+                            setReceipt(`Envio do relatório de ${selectedYear} não confirmado. Tente novamente.`);
+                        } finally {
+                            setSending(false);
+                        }
+                    }}
+                    className="c4-secondary self-end" disabled={!context || loading || sending}
+                >
+                    <Bot size={16} />
+                    {sending ? 'Enviando relatório…' : 'Salvar no Cérebro'}
+                </button>
             </PageHeading>
+            {receipt && <p role="status" className="text-sm">{receipt}</p>}
 
             {loading ? (
                 <div className="flex items-center justify-center py-32">
@@ -570,39 +573,48 @@ ${context.months.map(m =>
                 </div>
             ) : context ? (
                 <>
-                    {context.blockedNonRecurringContracts > 0 && (
-                        <div className="rounded-c4 border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-                            <span className="font-bold">{context.blockedNonRecurringContracts} contrato(s)</span> com revisao financeira pendente.
-                            <span className="ml-2">
-                                {formatCurrency(context.blockedNonRecurringRevenue)} de receita nao recorrente seguem fora da projecao ate o gestor concluir o cronograma.
-                            </span>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">
+                        <p>Agenda financeira de {context.year} por competência. Os valores previstos não comprovam recebimento.</p>
+                        <p>A última revisão vale desde o início da cobrança. O histórico de ajustes anteriores não está disponível.</p>
+                    </div>
+                    {context.notices.length > 0 && (
+                        <div role="status" className="rounded-c4 border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+                            <span className="font-bold">Projeção parcial.</span> {context.notices.join(' ')}
+                            <div className="mt-3 flex flex-wrap gap-3 items-center">
+                                <Link className={userRole === 'comercial' ? 'c4-secondary' : 'c4-primary'}
+                                    to={`/contracts?from=finance&${period(selectedYear, comparisonYear)}${context.hasPendingReviews ? '&pending=1' : ''}`}>
+                                    {!context.hasPendingReviews ? 'Conferir contratos' :
+                                        userRole === 'comercial' ? 'Consultar pendências' : 'Revisar pendências'}
+                                </Link>
+                                {userRole === 'comercial' && 'A revisão cabe à gestão ou administração.'}
+                            </div>
                         </div>
                     )}
 
                     {/* KPI Cards */}
                     <div className="c4-finance-grid grid gap-3 mb-8">
                         <KPICard
-                            title="MRR"
-                            value={formatCompact(context.currentMRR)}
+                            title="MRR previsto"
+                            value={formatCurrency(context.currentMRR)}
                             change={context.mrrGrowth}
                             icon={<DollarSign size={18} className="text-emerald-700 dark:text-emerald-400" />}
-                            subtitle="Receita Mensal Recorrente"
+                            subtitle={`Competência ${context.referenceMonth}`}
                         />
                         <KPICard
-                            title="Rec. Acumulada"
-                            value={formatCompact(context.accumulatedRevenue)}
+                            title="Previsão acumulada"
+                            value={formatCurrency(context.accumulatedRevenue)}
                             icon={<DollarSign size={18} className="text-emerald-700 dark:text-emerald-400" />}
-                            subtitle="Faturamento YTD (Realizado)"
+                            subtitle={`Até ${context.referenceMonth}`}
                         />
                         <KPICard
                             title="ARR (Run Rate)"
-                            value={formatCompact(context.actualARR)}
+                            value={formatCurrency(context.actualARR)}
                             icon={<TrendingUp size={18} className="text-amber-700 dark:text-amber-400" />}
                             subtitle="Escala Anual (MRR x 12)"
                         />
                         <KPICard
                             title="Previsão Total"
-                            value={formatCompact(context.predictedARR)}
+                            value={formatCurrency(context.predictedARR)}
                             icon={<BarChart3 size={18} className="text-blue-700 dark:text-blue-400" />}
                             subtitle="Projeção p/ fim do ano"
                         />
@@ -632,7 +644,7 @@ ${context.months.map(m =>
                             <div className="flex items-center justify-between mb-4">
                                 <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
                                     <TrendingUp size={16} className="text-emerald-700 dark:text-emerald-400" />
-                                    Evolução do MRR
+                                    Evolução do MRR previsto
                                 </h3>
                                 {comparisonYear && (
                                     <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">
@@ -647,7 +659,7 @@ ${context.months.map(m =>
                         <div className="c4-panel p-6">
                             <h3 className="text-base font-semibold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
                                 <BarChart3 size={16} className="text-blue-700 dark:text-blue-400" />
-                                Receita Mensal (Recorrente + Cronograma Nao Recorrente)
+                                Previsão mensal de recorrência e avulsos
                             </h3>
                             <RevenueBarChart months={context.months} />
                         </div>
@@ -677,15 +689,20 @@ ${context.months.map(m =>
                             <MessageSquare size={16} className="text-slate-600 dark:text-slate-300" />
                             Detalhamento Mensal — {selectedYear}
                         </h3>
+                        <p className="mb-4 text-sm text-neutral-600 dark:text-neutral-300">
+                            O previsto inclui a mensalidade integral de quem teve vigência no mês. O fechamento considera
+                            apenas contratos vigentes no último dia. O total previsto soma mensalidades e avulsos, sem indicar recebimento.
+                        </p>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                                         <th className="py-3 px-3">Mês</th>
-                                        <th className="py-3 px-3 text-right">Fat. Recorrente</th>
-                                        <th className="py-3 px-3 text-right">MRR (Contratos)</th>
-                                        <th className="py-3 px-3 text-right">Setup</th>
-                                        <th className="py-3 px-3 text-right">Receita Total</th>
+                                        <th className="py-3 px-3 text-right">Origem</th>
+                                        <th className="py-3 px-3 text-right">MRR previsto</th>
+                                        <th className="py-3 px-3 text-right">MRR no fechamento</th>
+                                        <th className="py-3 px-3 text-right">Avulsos</th>
+                                        <th className="py-3 px-3 text-right">Total previsto</th>
                                         <th className="py-3 px-3 text-center">Propostas</th>
                                         <th className="py-3 px-3 text-center">Aceitas</th>
                                         <th className="py-3 px-3 text-center">Conversão</th>
@@ -703,11 +720,13 @@ ${context.months.map(m =>
                                                     <span className="ml-2 text-[9px] text-amber-700 dark:text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded font-bold">PREV</span>
                                                 )}
                                             </td>
-                                            <td className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-400 font-medium">
-                                                {m.isForecast ? '—' : formatCurrency(m.mrr)}
-                                            </td>
+                                            <td className="py-3 px-3 text-right text-slate-600 dark:text-slate-400">{m.source}</td>
                                             <td className="py-3 px-3 text-right text-amber-700 dark:text-amber-400 font-medium">
-                                                {formatCurrency(m.forecastMRR)}
+                                                {formatCurrency(m.mrr)}
+                                            </td>
+                                            <td className="py-3 px-3 text-right">
+                                                {formatCurrency(m.closingMrr)}
+                                                <span className="block text-xs">{m.closingContracts} contratos</span>
                                             </td>
                                             <td className="py-3 px-3 text-right text-blue-700 dark:text-blue-400 font-medium">
                                                 {formatCurrency(m.setupRevenue)}
@@ -735,17 +754,15 @@ ${context.months.map(m =>
                                     {/* Totals row */}
                                     <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/30 font-bold">
                                         <td className="py-3 px-3 text-neutral-900 dark:text-white">TOTAL</td>
-                                        <td className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-400">
-                                            {formatCurrency(context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.mrr, 0))}
-                                        </td>
+                                        <td />
                                         <td className="py-3 px-3 text-right text-amber-700 dark:text-amber-400">
-                                            {formatCurrency(context.months.reduce((s, m) => s + m.forecastMRR, 0))}
+                                            {formatCurrency(context.annualRecurring)}
                                         </td>
                                         <td className="py-3 px-3 text-right text-blue-700 dark:text-blue-400">
-                                            {formatCurrency(context.months.reduce((s, m) => s + m.setupRevenue, 0))}
+                                            {formatCurrency(context.annualSetup)}
                                         </td>
                                         <td className="py-3 px-3 text-right text-neutral-900 dark:text-white">
-                                            {formatCurrency(context.months.reduce((s, m) => s + m.totalRevenue, 0))}
+                                            {formatCurrency(context.predictedARR)}
                                         </td>
                                         <td className="py-3 px-3 text-center text-slate-600 dark:text-slate-300">
                                             {context.months.filter(m => !m.isForecast).reduce((s, m) => s + m.totalProposals, 0)}
@@ -770,7 +787,10 @@ ${context.months.map(m =>
             ) : (
                 <div className="text-center py-32">
                     <BarChart3 size={48} className="mx-auto text-slate-700 mb-4" />
-                    <p className="text-slate-600 dark:text-slate-400">Não foi possível carregar os dados comerciais.</p>
+                    <p role="alert" className="text-slate-600 dark:text-slate-400">{error}</p>
+                    <button className="c4-primary mt-4" onClick={() => setAttempt(value => value + 1)}>
+                        Tentar novamente
+                    </button>
                 </div>
             )}
         </div>

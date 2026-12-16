@@ -26,11 +26,8 @@ export function isOverdue(task: Pick<Task, 'status' | 'due_date'>, today = busin
     return !!day && day < today && activeStatuses.includes(task.status);
 }
 
-export function isAssignedTo(assignee: string | null | undefined, name: string | null | undefined) {
-    const normalize = (name?: string | null) =>
-        name?.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
-    const responsible = normalize(assignee);
-    return !!responsible && normalize(name) === responsible;
+export function isAssignedTo(assigneeId: string | null | undefined, profileId: string | null | undefined) {
+    return !!profileId && assigneeId === profileId && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(profileId);
 }
 
 function plusDays(day: string, days: number) {
@@ -46,7 +43,7 @@ export function taskMetrics<T extends Task>(tasks: T[], projectIds: number[], to
     const byProject = new Map<number, { active: number; late: number; near: number; undated: number }>();
     const critical: T[] = [];
     const chart: T[] = [];
-    let deliveries = 0;
+    const upcoming: T[] = [];
     for (const task of tasks) {
         if (!activeProjects.has(task.project_id)) continue;
         const due = dueDay(task.due_date);
@@ -59,11 +56,12 @@ export function taskMetrics<T extends Task>(tasks: T[], projectIds: number[], to
         if (!due) stats.undated++;
         else if (due < today) stats.late++;
         else {
-            if (due < nextWeek) deliveries++;
+            if (due < nextWeek) upcoming.push(task);
             if (due <= soon) stats.near++;
         }
         byProject.set(task.project_id, stats);
     }
     critical.sort((a, b) => (dueDay(a.due_date) || '9999').localeCompare(dueDay(b.due_date) || '9999'));
-    return { byProject, critical, chart, deliveries };
+    upcoming.sort((a, b) => dueDay(a.due_date).localeCompare(dueDay(b.due_date)));
+    return { byProject, critical, chart, deliveries: upcoming.length, upcoming };
 }

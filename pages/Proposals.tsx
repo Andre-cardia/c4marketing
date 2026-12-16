@@ -1,16 +1,20 @@
+import { ContractRegistration } from '../components/proposals/ContractRegistration';
+import { ContractPeriod, periodWarnings } from '../components/proposals/ContractPeriod';
 import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
 import { businessDate, CONDITIONS_REVISION, type CommercialConditions } from '../lib/commercialConditions';
 import { ContractSigning } from '../components/proposals/ContractSigning';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import { useNavigate } from 'react-router-dom';
-import { Users, Building, Calendar, Link as LinkIcon, ExternalLink, Trash2, Plus, FileText, Search, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import {
+    readFinancialAcceptances, saveFinancialReview, ReviewConflict, type FinancialAcceptance as Acceptance,
+} from '../modules/comercial/public';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Users, Building, Calendar, Link as LinkIcon, ExternalLink, Trash2, Plus, Search, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 import { getCompanyDisplayName } from '../lib/utils';
 import FinancialReviewModal, {
     FinancialReviewAcceptanceSummary,
-    FinancialReviewInstallment,
     FinancialReviewInstallmentInput,
     FinancialReviewMode,
 } from '../components/proposals/FinancialReviewModal';
@@ -28,30 +32,6 @@ interface Proposal {
     services?: { id: string; price: number }[];
 }
 
-interface Acceptance {
-    id: number;
-    proposal_id?: number | null;
-    name: string;
-    email?: string | null;
-    company_name: string;
-    company_alias?: string | null;
-    company_display_name?: string;
-    cnpj?: string | null;
-    timestamp: string;
-    status?: string | null;
-    expiration_date?: string | null;
-    billing_start_date?: string | null;
-    financial_review_status?: string | null;
-    financial_review_mode?: string | null;
-    financial_reviewed_at?: string | null;
-    contract_snapshot?: any;
-    proposal?: {
-        monthly_fee?: number | null;
-        setup_fee?: number | null;
-    } | null;
-    acceptance_financial_installments?: FinancialReviewInstallment[];
-}
-
 type SortKeyProposal = 'created_at' | 'company_name' | 'responsible_name';
 type SortKeyAcceptance = 'timestamp' | 'name' | 'company_name' | 'status' | 'expiration_date';
 type SortDirection = 'asc' | 'desc';
@@ -65,13 +45,6 @@ interface SortConfigAcceptance {
     key: SortKeyAcceptance;
     direction: SortDirection;
 }
-
-const FINANCIAL_END_ACCEPTANCE_STATUSES = new Set(['Inativo', 'Suspenso', 'Cancelado', 'Finalizado']);
-
-const toLocalDateInputValue = (date: Date = new Date()) => {
-    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-    return localDate.toISOString().split('T')[0];
-};
 
 const formatCurrency = (value: number) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0);
@@ -102,42 +75,27 @@ const getAcceptanceNonRecurringTotal = (acceptance: Acceptance) => {
     return 0;
 };
 
-const hasFinancialReviewData = (acceptance: Partial<Acceptance> | Record<string, any>) => (
-    Object.prototype.hasOwnProperty.call(acceptance, 'financial_review_status')
-    || Object.prototype.hasOwnProperty.call(acceptance, 'financial_review_mode')
-    || Object.prototype.hasOwnProperty.call(acceptance, 'financial_reviewed_at')
-    || Array.isArray((acceptance as Acceptance).acceptance_financial_installments)
-);
+const isFinancialReviewPending = (acceptance: Acceptance) => acceptance.financial_review_status === 'pending';
 
-const isFinancialReviewPending = (acceptance: Acceptance) =>
-    hasFinancialReviewData(acceptance)
-        ? String(acceptance.financial_review_status || 'pending').trim().toLowerCase() !== 'completed'
-        : false;
-
-const normalizeAcceptances = (
-    rows: any[],
-    proposalLookup: Map<number, { monthly_fee?: number | null; setup_fee?: number | null }>
-) => rows.map((item: any) => ({
-    ...item,
-    proposal: item.proposal || proposalLookup.get(Number(item.proposal_id)) || null,
-    company_display_name: getCompanyDisplayName(item.company_name, item.company_alias),
-    acceptance_financial_installments: Array.isArray(item.acceptance_financial_installments)
-        ? [...item.acceptance_financial_installments].sort((left: FinancialReviewInstallment, right: FinancialReviewInstallment) => (
-            String(left.expected_date || '').localeCompare(String(right.expected_date || ''))
-        ))
-        : [],
-}));
-
-const isMissingFinancialReviewStructureError = (error: any) => {
-    const message = String(error?.message || error || '').toLowerCase();
-    return message.includes('acceptance_financial_installments')
-        || message.includes('financial_review_')
-        || message.includes('save_acceptance_financial_review')
-        || message.includes('candidate function')
-        || message.includes('schema cache')
-        || message.includes('column')
-        || message.includes('relation');
-};
+// Mesmo recorte mensal de financial_schedule. A fila mostra cada pendência uma única vez.
+function pendingInYear(row: Acceptance, year: string) {
+    const snapshot = row.contract_snapshot;
+    const accepted = row.timestamp ? businessDate(new Date(row.timestamp)) : null;
+    const legacy = snapshot?.financial_review?.billing_start_date || snapshot?.billing_start_date ||
+        snapshot?.proposal?.billing_start_date;
+    const signed = snapshot?.terms_revision === CONDITIONS_REVISION && Object.hasOwn(snapshot, 'signature');
+    const start = row.billing_start_date || (!signed && /^\d{4}-\d{2}-\d{2}$/.test(legacy)
+        && Number.isFinite(Date.parse(legacy)) && new Date(legacy).toISOString().startsWith(legacy) ? legacy : null);
+    const end = row.expiration_date;
+    for (let month = 1; month <= 12; month++) {
+        const period = year + '-' + String(month).padStart(2, '0');
+        if (accepted && accepted.slice(0, 7) > period) continue;
+        if ((!start || start.slice(0, 7) <= period) && (!end || end.slice(0, 7) >= period)) return true;
+        if (end && start && end < start) return true;
+        if (row.acceptance_financial_installments?.some(item => item.expected_date?.startsWith(period))) return true;
+    }
+    return false;
+}
 
 const mapAcceptanceToReviewSummary = (acceptance: Acceptance): FinancialReviewAcceptanceSummary => ({
     id: acceptance.id,
@@ -156,7 +114,26 @@ const mapAcceptanceToReviewSummary = (acceptance: Acceptance): FinancialReviewAc
         : [],
 });
 
-const Proposals: React.FC = () => {
+const ProposalList = ({ contracts }: { contracts: boolean }) => {
+    const [params, setParams] = useSearchParams();
+    const [registration, setRegistration] = useState<Acceptance | null>(null);
+    const [proposalError, setProposalError] = useState(false);
+    const onlyPending = params.get('pending') === '1';
+    const year = params.get('year') || '';
+    const pendingYear = onlyPending && params.get('from') === 'finance' && /^\d{4}$/.test(year) ? year : '';
+    const onlyDates = !onlyPending && params.get('dates') === '1';
+    const searchTerm = params.get('q') || '';
+    const filter = (search: string, pending = onlyPending, dates = onlyDates) => {
+        const next = new URLSearchParams(params);
+        next.delete('pending');
+        next.delete('dates');
+        next.delete('q');
+        if (pending) next.set('pending', '1');
+        if (dates) next.set('dates', '1');
+        if (search) next.set('q', search);
+        setParams(next, { replace: true });
+    };
+    const returnPeriod = new URLSearchParams({ year: params.get('year') || '', compare: params.get('compare') || '' });
     const navigate = useNavigate();
     const { userRole } = useUserRole();
     const canCreate = canAccess(userRole, '/proposals/new');
@@ -167,102 +144,67 @@ const Proposals: React.FC = () => {
     const [proposals, setProposals] = useState<Proposal[]>([]);
     const [loading, setLoading] = useState(true);
     const [acceptances, setAcceptances] = useState<Acceptance[]>([]);
+    const [acceptanceState, setAcceptanceState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+    const [lastRead, setLastRead] = useState<Date | null>(null);
+    const [reviewReceipt, setReviewReceipt] = useState<string | null>(null);
+    const acceptanceRequest = useRef(0);
     const [financialReviewAcceptance, setFinancialReviewAcceptance] = useState<Acceptance | null>(null);
-    const [isFinancialReviewOpen, setIsFinancialReviewOpen] = useState(false);
+    const reviewSummary = useMemo(() => financialReviewAcceptance
+        ? mapAcceptanceToReviewSummary(financialReviewAcceptance) : null, [financialReviewAcceptance]);
     const [isSavingFinancialReview, setIsSavingFinancialReview] = useState(false);
-    const [hasAutoOpenedFinancialReview, setHasAutoOpenedFinancialReview] = useState(false);
+
 
     // Filter & Sort State
-    const [searchTerm, setSearchTerm] = useState('');
+
     const [sortProposals, setSortProposals] = useState<SortConfigProposal>({ key: 'created_at', direction: 'desc' });
     const [sortAcceptances, setSortAcceptances] = useState<SortConfigAcceptance>({ key: 'timestamp', direction: 'desc' });
 
     useEffect(() => {
-        fetchData();
-    }, [userRole]);
+        if (contracts) void fetchAcceptances();
+        else void fetchData();
+        return () => { acceptanceRequest.current++; };
+    }, []);
 
     const fetchData = async () => {
         setLoading(true);
-        await Promise.all([fetchProposals(), fetchAcceptances()]);
-        setLoading(false);
-    };
-
-    const fetchProposals = async () => {
-        const { data } = await supabase.from('proposals').select('*').order('created_at', { ascending: false });
-        if (data) setProposals(data);
+        setProposalError(false);
+        const request = ++acceptanceRequest.current;
+        try {
+            // Excluir também aceites históricos que não atualizaram o status da proposta.
+            const [offers, links] = await Promise.all([
+                supabase.from('proposals').select('*').order('created_at', { ascending: false }),
+                supabase.from('acceptances').select('proposal_id'),
+            ]);
+            if (request !== acceptanceRequest.current) return;
+            if (offers.error || links.error || !Array.isArray(offers.data) || !Array.isArray(links.data)) {
+                throw new Error('Consulta incompleta.');
+            }
+            const accepted = new Set(links.data.map(row => row.proposal_id));
+            setProposals(offers.data.filter(row => row.status !== 'accepted' && !accepted.has(row.id)));
+            setAcceptanceState('ready');
+        } catch {
+            if (request === acceptanceRequest.current) setProposalError(true);
+        } finally {
+            if (request === acceptanceRequest.current) setLoading(false);
+        }
     };
 
     const fetchAcceptances = async () => {
-        const enrichedSelect = `
-                *,
-                proposal:proposals!acceptances_proposal_id_fkey (
-                    id,
-                    monthly_fee,
-                    setup_fee
-                ),
-                acceptance_financial_installments (
-                    id,
-                    label,
-                    amount,
-                    expected_date
-                )
-            `;
-
-        let acceptanceRows: any[] = [];
-
-        const { data, error } = await supabase
-            .from('acceptances')
-            .select(enrichedSelect)
-            .order('timestamp', { ascending: false });
-
-        if (error) {
-            console.warn('Falling back to legacy acceptances query:', error.message);
-            const { data: legacyData, error: legacyError } = await supabase
-                .from('acceptances')
-                .select('*')
-                .order('timestamp', { ascending: false });
-
-            if (legacyError) {
-                console.error('Error fetching acceptances:', legacyError);
-                setAcceptances([]);
-                return;
-            }
-
-            acceptanceRows = legacyData || [];
-        } else {
-            acceptanceRows = data || [];
+        const request = ++acceptanceRequest.current;
+        setAcceptanceState('loading');
+        try {
+            const rows = await readFinancialAcceptances();
+            if (request !== acceptanceRequest.current) return;
+            setAcceptances(rows);
+            setLastRead(new Date());
+            setAcceptanceState('ready');
+        } catch {
+            if (request === acceptanceRequest.current) setAcceptanceState('unavailable');
         }
-
-        const proposalIds = [...new Set(
-            acceptanceRows
-                .map((item: any) => Number(item.proposal_id))
-                .filter((id) => Number.isFinite(id) && id > 0)
-        )];
-
-        const proposalLookup = new Map<number, { monthly_fee?: number | null; setup_fee?: number | null }>();
-        if (proposalIds.length > 0) {
-            const { data: proposalRows, error: proposalError } = await supabase
-                .from('proposals')
-                .select('id, monthly_fee, setup_fee')
-                .in('id', proposalIds);
-
-            if (proposalError) {
-                console.error('Error fetching acceptance proposal lookup:', proposalError);
-            } else {
-                (proposalRows || []).forEach((proposal: any) => {
-                    proposalLookup.set(Number(proposal.id), {
-                        monthly_fee: proposal.monthly_fee,
-                        setup_fee: proposal.setup_fee,
-                    });
-                });
-            }
-        }
-
-        setAcceptances(normalizeAcceptances(acceptanceRows, proposalLookup));
     };
 
-    const handleDeleteProposal = async (id: number) => {
-        if (!window.confirm('Tem certeza que deseja excluir esta proposta? Esta ação não pode ser desfeita.')) {
+    const handleDeleteProposal = async ({ id, company_name }: Proposal) => {
+        if (!window.confirm(`Excluir a proposta #${id} de ${company_name}? Esta ação não pode ser desfeita.`)) {
             return;
         }
 
@@ -270,11 +212,11 @@ const Proposals: React.FC = () => {
             const { error, count } = await supabase
                 .from('proposals')
                 .delete({ count: 'exact' })
-                .eq('id', id);
+                .eq('id', id).eq('status', 'active');
 
             if (error) throw error;
 
-            if (count === 0) {
+            if (count !== 1) {
                 alert('Não foi possível excluir a proposta. Verifique suas permissões ou se o registro ainda existe.');
                 return;
             }
@@ -287,8 +229,8 @@ const Proposals: React.FC = () => {
         }
     };
 
-    const handleDeleteAcceptance = async (id: number) => {
-        if (!window.confirm('Tem certeza que deseja excluir este registro? Esta ação não pode ser desfeita.')) {
+    const handleDeleteAcceptance = async ({ id, company_name }: Acceptance) => {
+        if (!window.confirm(`Excluir o contrato #${id} de ${company_name}? Esta ação não pode ser desfeita.`)) {
             return;
         }
 
@@ -296,11 +238,11 @@ const Proposals: React.FC = () => {
             const { error, count } = await supabase
                 .from('acceptances')
                 .delete({ count: 'exact' })
-                .eq('id', id);
+                .eq('id', id).is('proposal_id', null).is('contract_snapshot', null);
 
             if (error) throw error;
 
-            if (count === 0) {
+            if (count !== 1) {
                 alert('Não foi possível excluir o aceite. Verifique suas permissões.');
                 return;
             }
@@ -313,200 +255,10 @@ const Proposals: React.FC = () => {
         }
     };
 
-    const handleStatusChange = async (id: number, newStatus: string) => {
-        const currentAcceptance = acceptances.find((acc) => acc.id === id);
-        const today = toLocalDateInputValue();
-        const shouldSetFinancialEndDate = FINANCIAL_END_ACCEPTANCE_STATUSES.has(newStatus)
-            && (!currentAcceptance?.expiration_date || currentAcceptance.expiration_date > today);
-        const nextExpirationDate = shouldSetFinancialEndDate
-            ? today
-            : (currentAcceptance?.expiration_date || '');
-
-        setAcceptances(prev => prev.map(acc =>
-            acc.id === id
-                ? { ...acc, status: newStatus, expiration_date: nextExpirationDate || acc.expiration_date }
-                : acc
-        ));
-
-        try {
-            const { error } = await supabase
-                .from('acceptances')
-                .update({
-                    status: newStatus,
-                    ...(shouldSetFinancialEndDate ? { expiration_date: today } : {}),
-                })
-                .eq('id', id);
-
-            if (error) throw error;
-        } catch (error) {
-            console.error('Error updating status:', error);
-            alert('Erro ao atualizar status.');
-            fetchAcceptances();
-        }
-    };
-
-    const calculateExpirationDate = (timestamp: string, snapshot: any) => {
-        if (!timestamp || !snapshot?.proposal?.contract_duration) return '';
-        try {
-            const date = new Date(timestamp);
-            const duration = Number(snapshot.proposal.contract_duration);
-
-            if (isNaN(date.getTime()) || isNaN(duration)) return '';
-
-            date.setMonth(date.getMonth() + duration);
-            return date.toISOString().split('T')[0];
-        } catch (e) {
-            console.error('Error calculating expiration date', e);
-            return '';
-        }
-    };
-
-    const handleExpirationChange = async (id: number, date: string) => {
-        setAcceptances(prev => prev.map(acc =>
-            acc.id === id ? { ...acc, expiration_date: date } : acc
-        ));
-
-        try {
-            const { error } = await supabase
-                .from('acceptances')
-                .update({ expiration_date: date })
-                .eq('id', id);
-
-            if (error) throw error;
-        } catch (error) {
-            console.error('Error updating expiration date:', error);
-            alert('Erro ao atualizar data de validade.');
-            fetchAcceptances();
-        }
-    };
-
-    const handleEmailChange = async (id: number, email: string) => {
-        setAcceptances(prev => prev.map(acc =>
-            acc.id === id ? { ...acc, email: email } : acc
-        ));
-
-        try {
-            const { error } = await supabase
-                .from('acceptances')
-                .update({ email: email })
-                .eq('id', id);
-
-            if (error) throw error;
-        } catch (error) {
-            console.error('Error updating email:', error);
-            alert('Erro ao atualizar email.');
-            fetchAcceptances();
-        }
-    };
-
-    const handleCnpjChange = async (id: number, cnpj: string) => {
-        setAcceptances(prev => prev.map(acc =>
-            acc.id === id ? { ...acc, cnpj: cnpj } : acc
-        ));
-
-        try {
-            const { error } = await supabase
-                .from('acceptances')
-                .update({ cnpj: cnpj })
-                .eq('id', id);
-
-            if (error) throw error;
-        } catch (error) {
-            console.error('Error updating CNPJ:', error);
-            alert('Erro ao atualizar CNPJ.');
-            fetchAcceptances();
-        }
-    };
-
     const openFinancialReview = (acceptance: Acceptance) => {
+        if (!canManageFinancialReview || acceptanceState !== 'ready') return;
+        setReviewReceipt(null);
         setFinancialReviewAcceptance(acceptance);
-        setIsFinancialReviewOpen(true);
-    };
-
-    const closeFinancialReview = () => {
-        setIsFinancialReviewOpen(false);
-        setFinancialReviewAcceptance(null);
-    };
-
-    const saveFinancialReviewWithoutRpc = async (
-        acceptanceId: number,
-        mode: FinancialReviewMode,
-        installments: Array<{ label: string; amount: number; expected_date: string }>,
-        billingStartDate: string,
-        monthlyFee: number,
-        nonRecurringTotal: number
-    ) => {
-        const reviewedAt = new Date().toISOString();
-        const persistedNonRecurringTotal = mode === 'no_non_recurring' ? 0 : nonRecurringTotal;
-        const currentSnapshot = (
-            financialReviewAcceptance?.contract_snapshot
-            && typeof financialReviewAcceptance.contract_snapshot === 'object'
-            && !Array.isArray(financialReviewAcceptance.contract_snapshot)
-        )
-            ? { ...financialReviewAcceptance.contract_snapshot }
-            : {};
-        const currentProposalSnapshot = (
-            currentSnapshot.proposal
-            && typeof currentSnapshot.proposal === 'object'
-            && !Array.isArray(currentSnapshot.proposal)
-        )
-            ? { ...currentSnapshot.proposal }
-            : {};
-
-        currentSnapshot.proposal = {
-            ...currentProposalSnapshot,
-            monthly_fee: monthlyFee,
-            setup_fee: persistedNonRecurringTotal,
-        };
-        currentSnapshot.monthly_fee = monthlyFee;
-        currentSnapshot.setup_fee = persistedNonRecurringTotal;
-        currentSnapshot.financial_review = {
-            ...(currentSnapshot.financial_review && typeof currentSnapshot.financial_review === 'object'
-                ? currentSnapshot.financial_review
-                : {}),
-            monthly_fee: monthlyFee,
-            non_recurring_total: persistedNonRecurringTotal,
-            billing_start_date: billingStartDate || null,
-            mode,
-            reviewed_at: reviewedAt,
-        };
-
-        const { error: deleteError } = await supabase
-            .from('acceptance_financial_installments')
-            .delete()
-            .eq('acceptance_id', acceptanceId);
-
-        if (deleteError && !(mode === 'no_non_recurring' && isMissingFinancialReviewStructureError(deleteError))) {
-            throw deleteError;
-        }
-
-        if (mode !== 'no_non_recurring' && installments.length > 0) {
-            const { error: insertError } = await supabase
-                .from('acceptance_financial_installments')
-                .insert(
-                    installments.map((installment) => ({
-                        acceptance_id: acceptanceId,
-                        label: installment.label || null,
-                        amount: installment.amount,
-                        expected_date: installment.expected_date,
-                    }))
-                );
-
-            if (insertError) throw insertError;
-        }
-
-        const { error: updateError } = await supabase
-            .from('acceptances')
-            .update({
-                billing_start_date: billingStartDate || null,
-                contract_snapshot: currentSnapshot,
-                financial_review_status: 'completed',
-                financial_review_mode: mode,
-                financial_reviewed_at: reviewedAt,
-            })
-            .eq('id', acceptanceId);
-
-        if (updateError) throw updateError;
     };
 
     const handleSaveFinancialReview = async (
@@ -516,62 +268,26 @@ const Proposals: React.FC = () => {
         monthlyFee: number,
         nonRecurringTotal: number
     ) => {
-        if (!financialReviewAcceptance) return;
-
+        if (!financialReviewAcceptance || !canManageFinancialReview || isSavingFinancialReview) return;
+        const request = acceptanceRequest.current;
         setIsSavingFinancialReview(true);
         try {
-            const normalizedInstallments = installments.map((installment) => ({
-                label: installment.label.trim(),
-                amount: Number(installment.amount) || 0,
-                expected_date: installment.expected_date,
-            }));
-
-            try {
-                await saveFinancialReviewWithoutRpc(
-                    financialReviewAcceptance.id,
-                    mode,
-                    normalizedInstallments,
-                    billingStartDate,
-                    monthlyFee,
-                    nonRecurringTotal
-                );
-            } catch (fallbackError: any) {
-                if (isMissingFinancialReviewStructureError(fallbackError)) {
-                    throw new Error('A estrutura de revisao financeira ainda nao foi publicada no banco. Aplique a migration financeira mais recente e tente novamente.');
-                }
-                throw fallbackError;
-            }
-
-            closeFinancialReview();
+            const receipt = await saveFinancialReview(financialReviewAcceptance, {
+                mode, installments, billingStartDate, monthlyFee, nonRecurringTotal,
+            });
+            if (request !== acceptanceRequest.current) return;
+            setReviewReceipt(`Revisão do contrato #${receipt.id} confirmada em ${new Date(receipt.reviewedAt).toLocaleString('pt-BR')}.`);
+            setFinancialReviewAcceptance(null);
             await fetchAcceptances();
-        } catch (error: any) {
-            console.error('Error saving financial review:', error);
-            alert(error?.message || 'Erro ao salvar revisao financeira.');
+        } catch (error) {
+            if (request !== acceptanceRequest.current) return;
+            if (error instanceof ReviewConflict) {
+                setFinancialReviewAcceptance(null);
+                await fetchAcceptances();
+            }
+            alert(error instanceof Error ? error.message : 'Gravação da revisão não confirmada.');
         } finally {
             setIsSavingFinancialReview(false);
-        }
-    };
-
-    useEffect(() => {
-        if (!canManageFinancialReview || hasAutoOpenedFinancialReview || isFinancialReviewOpen || acceptances.length === 0) {
-            return;
-        }
-
-        const latestPendingAcceptance = acceptances.find((acceptance) => isFinancialReviewPending(acceptance));
-        if (!latestPendingAcceptance) return;
-
-        setFinancialReviewAcceptance(latestPendingAcceptance);
-        setIsFinancialReviewOpen(true);
-        setHasAutoOpenedFinancialReview(true);
-    }, [acceptances, canManageFinancialReview, hasAutoOpenedFinancialReview, isFinancialReviewOpen]);
-
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'Ativo': return 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800';
-            case 'Suspenso': return 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-800';
-            case 'Cancelado': return 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800';
-            case 'Finalizado': return 'bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800/50 dark:text-neutral-400 dark:border-neutral-700';
-            default: return 'bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700';
         }
     };
 
@@ -583,10 +299,12 @@ const Proposals: React.FC = () => {
 
         if (isFinancialReviewPending(acceptance)) {
             return {
-                label: 'Revisao pendente',
+                label: 'Revisão pendente',
                 detail: nonRecurringTotal > 0
                     ? `${formatCurrency(nonRecurringTotal)} bloqueados fora do MRR`
-                    : `Recorrencia inicia em ${acceptance.billing_start_date ? new Date(`${acceptance.billing_start_date}T00:00:00`).toLocaleDateString('pt-BR') : 'data pendente'}`,
+                    : acceptance.billing_start_date
+                        ? `Recorrência a partir de ${new Date(`${acceptance.billing_start_date}T00:00:00`).toLocaleDateString('pt-BR')}`
+                        : 'Confira a data de início da cobrança.',
                 tone: 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800',
             };
         }
@@ -601,17 +319,17 @@ const Proposals: React.FC = () => {
 
         if (acceptance.financial_review_mode === 'single_payment') {
             return {
-                label: 'Pagamento unico',
+                label: 'Pagamento único',
                 detail: `1 parcela • ${formatCurrency(nonRecurringTotal)}`,
                 tone: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-300 dark:border-emerald-800',
             };
         }
 
         return {
-            label: 'Sem nao recorrente',
+            label: 'Sem avulsos',
             detail: acceptance.billing_start_date
                 ? `MRR inicia em ${new Date(`${acceptance.billing_start_date}T00:00:00`).toLocaleDateString('pt-BR')}`
-                : 'Nada a lancar fora do MRR',
+                : 'Nada a lançar fora do MRR',
             tone: 'bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800/50 dark:text-neutral-300 dark:border-neutral-700',
         };
     };
@@ -666,12 +384,16 @@ const Proposals: React.FC = () => {
         return sorted;
     }, [proposals, sortProposals, searchTerm]);
 
+    const pendingRows = useMemo(() => acceptances.filter(row =>
+        isFinancialReviewPending(row) && (!pendingYear || pendingInYear(row, pendingYear))), [acceptances, pendingYear]);
     const filteredAcceptances = useMemo(() => {
-        let sorted = [...acceptances];
+        let sorted = [...(onlyPending ? pendingRows : acceptances)];
+        if (onlyDates) sorted = sorted.filter(row => periodWarnings(row).length);
 
         if (searchTerm) {
             const lowerTerm = searchTerm.toLowerCase();
             sorted = sorted.filter(a =>
+                String(a.id) === lowerTerm.replace(/^#/, '') ||
                 getCompanyDisplayName(a.company_name, a.company_alias).toLowerCase().includes(lowerTerm) ||
                 a.company_name.toLowerCase().includes(lowerTerm) ||
                 a.name.toLowerCase().includes(lowerTerm)
@@ -705,7 +427,7 @@ const Proposals: React.FC = () => {
         });
 
         return sorted;
-    }, [acceptances, sortAcceptances, searchTerm]);
+    }, [acceptances, sortAcceptances, searchTerm, onlyPending, onlyDates, pendingRows]);
 
     const getSortIconProposal = (key: SortKeyProposal) => {
         if (sortProposals.key !== key) return <ArrowUpDown className="w-4 h-4 opacity-30" />;
@@ -717,19 +439,18 @@ const Proposals: React.FC = () => {
         return sortAcceptances.direction === 'asc' ? <ArrowUp className="w-4 h-4 text-brand-coral" /> : <ArrowDown className="w-4 h-4 text-brand-coral" />;
     };
 
-    const pendingFinancialReviewCount = acceptances.filter((acceptance) => isFinancialReviewPending(acceptance)).length;
-    const pendingBlockedFinancialReviewCount = acceptances.filter((acceptance) => (
-        isFinancialReviewPending(acceptance) && getAcceptanceNonRecurringTotal(acceptance) > 0
-    )).length;
+    const periodCount = acceptances.filter(row => periodWarnings(row).length > 0).length;
+    const pendingFinancialReviewCount = pendingRows.length;
+    const pendingBlockedFinancialReviewCount = pendingRows.filter(row => getAcceptanceNonRecurringTotal(row) > 0).length;
 
-    return (
+    if (!contracts) return (
         <div className="space-y-8">
             {signing && <ContractSigning staff proposal={signing} close={()=>{setSigning(null);void fetchData();}} />}
-            <PageHeading section="Comercial" title="Propostas" description="Acompanhe as propostas enviadas e os contratos aceitos.">
+            <PageHeading section="Comercial" title="Propostas" description={<>Propostas em negociação. <Link className="underline" to="/contracts">Ver contratos aceitos</Link></>}>
                 <label className="c4-search">
                     <Search size={17} />
                     <input type="search" aria-label="Buscar propostas" placeholder="Buscar propostas"
-                        value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                        value={searchTerm} onChange={e => filter(e.target.value)} />
                 </label>
                 {canCreate && (
                     <button className="c4-primary" onClick={() => navigate('/proposals/new')}>
@@ -738,13 +459,22 @@ const Proposals: React.FC = () => {
                 )}
             </PageHeading>
 
+            {!loading && !proposalError && <p className="text-sm">{filteredProposals.length} de {proposals.length} {proposals.length === 1 ? 'proposta' : 'propostas'}
+                {searchTerm && <button className="ml-3 underline" onClick={() => filter('')}>Limpar busca</button>}
+            </p>}
             <div className="mb-12 bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden transition-colors">
                 {loading ? (
                     <div className="p-8 text-center text-neutral-400">Carregando propostas...</div>
+                ) : proposalError ? (
+                    <p className="p-6" role="alert">Não foi possível consultar as propostas.
+                        <button className="ml-2 underline" onClick={fetchData}>Tentar novamente</button>
+                    </p>
+                ) : searchTerm && !filteredProposals.length ? (
+                    <p className="p-6">Nenhuma proposta corresponde à busca.</p>
                 ) : proposals.length === 0 ? (
                     <div className="p-12 text-center text-neutral-400">
                         {canCreate && <Plus className="w-12 h-12 mb-4 mx-auto opacity-20" />}
-                        <p className="mb-4">Nenhuma proposta criada ainda.</p>
+                        <p className="mb-4">Nenhuma proposta em negociação.</p>
                         {canCreate && (
                             <button
                                 onClick={() => navigate('/proposals/new')}
@@ -789,7 +519,6 @@ const Proposals: React.FC = () => {
                             </thead>
                             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800 text-sm text-neutral-600 dark:text-neutral-300">
                                 {filteredProposals
-                                    .filter(proposal => !acceptances.some(acc => acc.proposal_id === proposal.id))
                                     .map((proposal) => (
                                         <tr key={proposal.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors">
                                             <td data-label="Data" className="p-5">
@@ -814,7 +543,7 @@ const Proposals: React.FC = () => {
                                             </td>
                                             <td data-label="Link" className="p-5">
                                                 <div className="flex items-center gap-3">
-                                                    {canManageFinancialReview && <button onClick={()=>setSigning(proposal)} className="font-bold hover:underline">Assinatura</button>}
+                                                    {canManageFinancialReview && <button disabled={acceptanceState !== 'ready'} onClick={()=>setSigning(proposal)} className="font-bold hover:underline">Assinatura</button>}
                                                     <button
                                                         onClick={() => copyLink(proposal.slug)}
                                                         className="text-neutral-400 hover:text-brand-coral p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
@@ -834,7 +563,8 @@ const Proposals: React.FC = () => {
                                             </td>
                                             <td data-label="Ações" className="p-5 text-right">
                                                 <button
-                                                    onClick={() => handleDeleteProposal(proposal.id)}
+                                                    onClick={() => handleDeleteProposal(proposal)}
+                                                    disabled={acceptanceState !== 'ready'}
                                                     className="text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-all"
                                                     title="Excluir Proposta"
                                                 >
@@ -849,227 +579,142 @@ const Proposals: React.FC = () => {
                 )}
             </div>
 
-            <div className="mb-8">
-                <h2 className="text-2xl font-bold text-neutral-900 dark:text-white">Propostas Aceitas</h2>
-                <p className="text-neutral-500 dark:text-neutral-400 text-sm">Contratos ativos e finalizados.</p>
-            </div>
+        </div>
+    );
 
-            {pendingFinancialReviewCount > 0 && (
-                <div className="rounded-c4 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
-                    <span className="font-bold">{pendingFinancialReviewCount} aceite(s)</span> aguardando revisão financeira.
+    return (
+        <div className="space-y-4">
+            <PageHeading section="Comercial" title="Contratos">
+                <label className="c4-search">
+                    <Search size={17} />
+                    <input type="search" aria-label="Buscar contratos" placeholder="Empresa, cliente ou nº"
+                        value={searchTerm} onChange={e => filter(e.target.value)} />
+                </label>
+                {params.get('from') === 'finance' && <Link className="c4-secondary"
+                    to={`/commercial-dashboard?${returnPeriod}`}>Voltar ao Financeiro</Link>}
+            </PageHeading>
+            {acceptanceState === 'ready' && <div className="flex flex-wrap gap-3 text-sm">
+                <span>{filteredAcceptances.length} de {acceptances.length} {acceptances.length === 1 ? 'contrato' : 'contratos'}</span>
+                {(searchTerm || onlyDates || onlyPending) &&
+                    <button className="font-semibold underline" onClick={() => filter('', false, false)}>Limpar filtros</button>}
+                <button className="font-semibold underline" onClick={fetchAcceptances}>Atualizar contratos</button>
+            </div>}
+
+            {reviewReceipt && <p role="status" className="text-sm font-semibold">{reviewReceipt}</p>}
+            {acceptanceState === 'unavailable' && (
+                <div role="alert" className="rounded-c4 border border-amber-300 p-4 text-sm">
+                    Contratos e revisões financeiras indisponíveis.
+                    {lastRead && ` Exibindo a última consulta de ${lastRead.toLocaleString('pt-BR')}.`}
+                    <button className="ml-3 font-semibold underline" onClick={fetchAcceptances}>Tentar novamente</button>
+                </div>
+            )}
+            {acceptanceState === 'ready' && (pendingFinancialReviewCount > 0 || onlyPending || periodCount > 0 || onlyDates) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-c4 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+                    <span className="font-bold">Revisões financeiras pendentes{pendingYear && ` em ${pendingYear}`} · {pendingFinancialReviewCount}</span>
+                    <button className="font-semibold underline underline-offset-4" aria-pressed={onlyPending}
+                        onClick={() => filter('', !onlyPending, false)}>
+                        {onlyPending ? 'Ver todos os contratos' : 'Ver pendências'}
+                    </button>
+                    <button className="font-semibold underline underline-offset-4" aria-pressed={onlyDates}
+                        onClick={() => filter('', false, !onlyDates)}>
+                        {onlyDates ? 'Limpar filtro de datas' : `Conferir vigências (${periodCount})`}
+                    </button>
                     {pendingBlockedFinancialReviewCount > 0 && (
-                        <span className="ml-2">
-                            {pendingBlockedFinancialReviewCount} com receita nao recorrente bloqueada na projecao.
+                        <span className="w-full">
+                            {pendingBlockedFinancialReviewCount} com receita não recorrente bloqueada na projeção.
                         </span>
                     )}
                 </div>
             )}
 
             <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden transition-colors">
-                {loading ? (
-                    <div className="p-8 text-center text-neutral-400">Carregando dados...</div>
-                ) : acceptances.length === 0 ? (
-                    <div className="p-8 text-center text-neutral-400">Nenhum aceite registrado ainda.</div>
+                {acceptanceState === 'loading' ? (
+                    <div className="p-8 text-center text-neutral-400">Carregando contratos...</div>
+                ) : acceptanceState === 'unavailable' && !filteredAcceptances.length ? null : filteredAcceptances.length === 0 ? (
+                    <div className="p-8 text-center text-neutral-400">{onlyPending || onlyDates || searchTerm ? 'Nenhum contrato corresponde aos filtros.' : 'Nenhum aceite registrado ainda.'}</div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="c4-records w-full text-left border-collapse">
-                            <thead>
-                                <tr className="bg-neutral-50 dark:bg-neutral-950/50 border-b border-neutral-100 dark:border-neutral-800 text-xs text-neutral-400 uppercase tracking-wider">
-                                    <th
-                                        className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                    >
-                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('timestamp')}>
-                                            Data
-                                            {getSortIconAcceptance('timestamp')}
-                                        </button>
-                                    </th>
-                                    <th
-                                        className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                    >
-                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('name')}>
-                                            Cliente
-                                            {getSortIconAcceptance('name')}
-                                        </button>
-                                    </th>
-                                    <th
-                                        className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                    >
-                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('company_name')}>
-                                            Empresa (CNPJ)
-                                            {getSortIconAcceptance('company_name')}
-                                        </button>
-                                    </th>
-                                    <th className="p-5 font-bold">Contrato</th>
-                                    <th className="p-5 font-bold">Financeiro</th>
-                                    <th
-                                        className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                    >
-                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('expiration_date')}>
-                                            Validade
-                                            {getSortIconAcceptance('expiration_date')}
-                                        </button>
-                                    </th>
-                                    <th
-                                        className="p-5 font-bold cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors group"
-                                    >
-                                        <button className="flex items-center gap-2" onClick={() => handleSortAcceptances('status')}>
-                                            Status
-                                            {getSortIconAcceptance('status')}
-                                        </button>
-                                    </th>
-                                    <th className="p-5 font-bold text-right">Ações</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800 text-sm text-neutral-600 dark:text-neutral-300">
-                                {filteredAcceptances.map((acc) => (
-                                    <tr key={acc.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors align-top">
-                                        <td data-label="Data" className="p-5">
-                                            <div className="flex items-center gap-2">
-                                                <Calendar className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
-                                                <span className="font-medium text-neutral-700 dark:text-neutral-200">
-                                                    {new Date(acc.timestamp).toLocaleDateString('pt-BR')}
-                                                </span>
-                                            </div>
-                                            <span className="text-xs text-neutral-400 pl-6">
-                                                {new Date(acc.timestamp).toLocaleTimeString('pt-BR')}
-                                            </span>
-                                        </td>
-                                        <td data-label="Cliente" className="p-5">
-                                            <div className="flex items-center gap-2 mb-1">
-                                                <Users className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
-                                                <span className="font-bold text-neutral-900 dark:text-white">{acc.name}</span>
-                                            </div>
-                                            <input
-                                                type="email"
-                                                value={acc.email || ''}
-                                                onChange={(e) => handleEmailChange(acc.id, e.target.value)}
-                                                className="text-xs text-neutral-400 pl-6 bg-transparent outline-none border border-transparent hover:border-neutral-300 focus:border-brand-coral rounded px-1 transition-all w-full"
-                                                placeholder="Adicionar email"
-                                            />
-                                        </td>
-                                        <td data-label="Empresa" className="p-5">
-                                            <div className="flex flex-col gap-1">
-                                                <div className="flex items-center gap-2">
-                                                    <Building className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
-                                                    <span className="font-semibold text-neutral-700 dark:text-neutral-200">{getCompanyDisplayName(acc.company_name, acc.company_alias)}</span>
-                                                </div>
-                                                {acc.company_alias && (
-                                                    <span className="text-[11px] text-neutral-400 pl-6">Razão social: {acc.company_name}</span>
-                                                )}
-                                                <input
-                                                    type="text"
-                                                    value={acc.cnpj || ''}
-                                                    onChange={(e) => handleCnpjChange(acc.id, e.target.value)}
-                                                    className="text-xs text-neutral-400 pl-6 font-mono bg-transparent outline-none border border-transparent hover:border-neutral-300 focus:border-brand-coral rounded px-1 transition-all w-full"
-                                                    placeholder="00.000.000/0000-00"
-                                                />
-                                            </div>
-                                        </td>
-                                        <td data-label="Contrato" className="p-5">
-                                            <div className="flex items-center gap-2">
-                                                <a
-                                                    href={`/contracts/${acc.id}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-2 text-xs font-bold text-brand-coral hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors border border-brand-coral/20 hover:border-brand-coral"
-                                                    title="Visualizar Contrato"
-                                                >
-                                                    <FileText className="w-4 h-4" />
-                                                    Contrato
-                                                </a>
-                                                {canPreview && (
-                                                    <a
-                                                        href={`/client/preview/${acc.id}`}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="inline-flex items-center gap-2 text-xs font-bold text-neutral-500 dark:text-neutral-300 hover:text-brand-coral hover:bg-neutral-50 dark:hover:bg-neutral-800 px-3 py-1.5 rounded-lg transition-colors border border-neutral-200 dark:border-neutral-700 hover:border-brand-coral"
-                                                        title="Visualizar como Cliente"
-                                                    >
-                                                        <ExternalLink className="w-4 h-4" />
-                                                        Cliente
-                                                    </a>
-                                                )}
-                                            </div>
-                                        </td>
-                                        <td data-label="Financeiro" className="p-5 min-w-[240px]">
-                                            {(() => {
-                                                const financial = getFinancialReviewPresentation(acc);
-
-                                                return (
-                                                    <div className="space-y-3">
-                                                        <div className={`inline-flex rounded-lg border px-2.5 py-1 text-[11px] font-bold ${financial.tone}`}>
-                                                            {financial.label}
-                                                        </div>
-                                                        <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                                                            {financial.detail}
-                                                        </div>
-                                                        {canManageFinancialReview ? (
-                                                            <button
-                                                                onClick={() => openFinancialReview(acc)}
-                                                                className="inline-flex items-center gap-2 rounded-lg border border-brand-coral/30 px-3 py-1.5 text-xs font-bold text-brand-coral hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
-                                                            >
-                                                                {isFinancialReviewPending(acc) ? 'Revisar financeiro' : 'Editar revisão'}
-                                                            </button>
-                                                        ) : isFinancialReviewPending(acc) ? (
-                                                            <span className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-1.5 text-xs font-bold text-neutral-500 dark:text-neutral-300">
-                                                                Aguardando gestor
-                                                            </span>
-                                                        ) : (
-                                                            <span className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-1.5 text-xs font-bold text-neutral-500 dark:text-neutral-300">
-                                                                Revisado
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })()}
-                                        </td>
-                                        <td data-label="Validade" className="p-5">
-                                            <input
-                                                type="date"
-                                                value={acc.expiration_date || ''}
-                                                onChange={(e) => handleExpirationChange(acc.id, e.target.value)}
-                                                className="bg-transparent border border-neutral-200 dark:border-neutral-700 rounded-lg px-2 py-1 text-xs text-neutral-600 dark:text-neutral-300 outline-none focus:border-brand-coral transition-colors"
-                                            />
-                                        </td>
-                                        <td data-label="Status" className="p-5">
-                                            <select
-                                                value={acc.status || 'Inativo'}
-                                                onChange={(e) => handleStatusChange(acc.id, e.target.value)}
-                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border outline-none cursor-pointer transition-colors ${getStatusColor(acc.status || 'Inativo')}`}
-                                            >
-                                                <option value="Inativo">Inativo</option>
-                                                <option value="Ativo">Ativo</option>
-                                                <option value="Suspenso">Suspenso</option>
-                                                <option value="Cancelado">Cancelado</option>
-                                                <option value="Finalizado">Finalizado</option>
-                                            </select>
-                                        </td>
-                                        <td data-label="Ações" className="p-5 text-right flex items-center justify-end gap-2">
-                                            <button
-                                                onClick={() => handleDeleteAcceptance(acc.id)}
-                                                className="text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-all"
-                                                title="Excluir Registro"
-                                            >
-                                                <Trash2 className="w-4 h-4" />
+                    <fieldset className="min-w-0 divide-y dark:divide-neutral-700" disabled={acceptanceState !== 'ready'}>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs font-semibold">
+                            <span className="text-[var(--muted)]">Ordenar por</span>
+                            {([['timestamp','Data'],['name','Cliente'],['company_name','Empresa'],
+                               ['expiration_date','Validade'],['status','Status']] as const).map(([key, label]) => (
+                                <button key={key} className="flex items-center gap-1" onClick={() => handleSortAcceptances(key)}>
+                                    {label}{getSortIconAcceptance(key)}
+                                </button>
+                            ))}
+                        </div>
+                        {filteredAcceptances.map(acc => {
+                            const financial = getFinancialReviewPresentation(acc);
+                            const pending = isFinancialReviewPending(acc);
+                            const signed = !!acc.contract_snapshot?.signature;
+                            return <article key={acc.id} aria-label={`Contrato #${acc.id} · ${acc.company_name}`}
+                                className="grid gap-3 p-4 text-sm [overflow-wrap:anywhere]">
+                                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-xs">Contrato #{acc.id}</p>
+                                        <h2 className="text-lg font-bold">{getCompanyDisplayName(acc.company_name, acc.company_alias)}</h2>
+                                        <p>{acc.name}</p>
+                                        <p className="text-xs mt-1">{acc.status} · {acc.expiration_date
+                                            ? 'Até ' + acc.expiration_date.split('-').reverse().join('/') : 'Sem data final'}</p>
+                                    </div>
+                                    <div className="grid justify-items-start gap-2">
+                                        <span className={`rounded-lg border px-2 py-1 text-xs font-bold ${financial.tone}`}>{financial.label}</span>
+                                        <span className="text-xs">{financial.detail}</span>
+                                        {canManageFinancialReview
+                                            ? <button className={pending ? 'c4-primary' : 'c4-secondary'} onClick={() => openFinancialReview(acc)}>
+                                                {pending ? 'Revisar financeiro' : 'Editar revisão'}
                                             </button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                            : pending && <span>Aguardando gestor ou administrador</span>}
+                                    </div>
+                                    <div className="flex flex-wrap gap-3 text-sm">
+                                        <a href={`/contracts/${acc.id}`} target="_blank" rel="noopener noreferrer"
+                                            className="underline">Ver contrato #{acc.id}</a>
+                                        {canPreview && <a href={`/client/preview/${acc.id}`} className="underline"
+                                            target="_blank" rel="noopener noreferrer">Visualizar como cliente</a>}
+                                    </div>
+                                </div>
+                                <details>
+                                    <summary className="cursor-pointer font-semibold">Cadastro e vigência</summary>
+                                    <div className="grid sm:grid-cols-2 gap-4 pt-3">
+                                        <div className="space-y-2">
+                                            <p>Aceite em {new Date(acc.timestamp).toLocaleString('pt-BR')}</p>
+                                            <p>{acc.company_name} · {acc.cnpj || 'CNPJ não informado'}</p>
+                                            <p>{acc.email || 'E-mail não informado'}</p>
+                                            {signed ? <p>Cadastro da via assinada em leitura.</p>
+                                                : <button className="c4-secondary" onClick={() => setRegistration(acc)}>Editar cadastro</button>}
+                                        </div>
+                                        <ContractPeriod key={[acc.id,acc.status,acc.expiration_date,acc.billing_start_date].join('/')}
+                                            row={acc} canEdit={canManageFinancialReview} refresh={fetchAcceptances} />
+                                    </div>
+                                    {canManageFinancialReview && acc.proposal_id === null && acc.contract_snapshot === null && acc.contract_projects === null &&
+                                        <button className="mt-4 text-red-700 dark:text-red-300 underline" onClick={() => handleDeleteAcceptance(acc)}>
+                                            Excluir contrato #{acc.id}
+                                        </button>}
+                                </details>
+                            </article>;
+                        })}
+                    </fieldset>
                 )}
             </div>
+            {registration && <ContractRegistration row={registration} close={() => setRegistration(null)}
+                saved={fields => {
+                    setAcceptances(rows => rows.map(row => row.id === registration.id ? { ...row, ...fields } : row));
+                    setReviewReceipt(`Cadastro do contrato #${registration.id} atualizado.`);
+                    setRegistration(null);
+                }} />}
 
             <FinancialReviewModal
-                isOpen={isFinancialReviewOpen}
-                acceptance={financialReviewAcceptance ? mapAcceptanceToReviewSummary(financialReviewAcceptance) : null}
+                isOpen={!!reviewSummary}
+                acceptance={reviewSummary}
                 isSaving={isSavingFinancialReview}
-                onClose={closeFinancialReview}
+                onClose={() => { if (!isSavingFinancialReview) setFinancialReviewAcceptance(null); }}
                 onSave={handleSaveFinancialReview}
             />
         </div>
     );
 };
 
-export default Proposals;
+export default function Proposals({ contracts = false }: { contracts?: boolean }) {
+    const { profileId, userRole } = useUserRole();
+    return <ProposalList contracts={contracts} key={`${profileId}:${userRole}:${contracts}`} />;
+}

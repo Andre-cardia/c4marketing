@@ -1,3 +1,6 @@
+import { activeProjectNames } from '../modules/operacao/public';
+import { personalTasks } from '../modules/trabalho/public';
+import { isOverdue } from './taskMetrics';
 import { supabase } from './supabase';
 
 export interface AgentReport {
@@ -133,6 +136,7 @@ export async function analyzeSystem(): Promise<AgentReport> {
 export interface AiFeedback {
     id: number;
     user_email: string;
+    recipient_profile_id: string;
     message: string;
     is_read: boolean;
     created_at: string;
@@ -142,11 +146,11 @@ export interface AiFeedback {
 /**
  * Fetches the latest unread feedback for a user.
  */
-export async function getLatestFeedback(userEmail: string): Promise<AiFeedback | null> {
+export async function getLatestFeedback(userEmail: string, profileId: string): Promise<AiFeedback | null> {
     const { data, error } = await supabase
         .from('ai_feedback')
         .select('*')
-        .eq('user_email', userEmail)
+        .eq('user_email', userEmail).eq('recipient_profile_id', profileId)
         .eq('is_read', false)
         .order('created_at', { ascending: false })
         .limit(1);
@@ -163,22 +167,21 @@ export async function getLatestFeedback(userEmail: string): Promise<AiFeedback |
  * Marks a feedback message as read.
  */
 export async function markFeedbackRead(id: number): Promise<void> {
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('ai_feedback')
         .update({ is_read: true, read_at: new Date().toISOString() })
-        .eq('id', id);
+        .eq('id', id).select('id,is_read').single();
 
-    if (error) {
-        console.error('Error marking feedback as read:', error);
-        throw error;
+    if (error || data?.id !== id || !data.is_read) {
+        throw new Error('Leitura não confirmada.');
     }
 }
 
 /**
  * Generates new feedback for a user based on their tasks and performance.
  */
-export async function generateUserFeedback(userEmail: string, userName: string): Promise<AiFeedback> {
-    const { activeTasks, approvalTasks, overdueTasks, highPriority } = await getUserTaskStats(userName);
+export async function generateUserFeedback(userEmail: string, profileId: string, userName: string): Promise<AiFeedback> {
+    const { activeTasks, approvalTasks, overdueTasks, highPriority } = await getUserTaskStats(profileId);
 
     const { data, error } = await supabase.functions.invoke('ai-proxy', {
         body: {
@@ -191,65 +194,32 @@ export async function generateUserFeedback(userEmail: string, userName: string):
         },
     });
 
-    if (error) throw new Error(error.message || 'Falha ao gerar feedback.');
+    if (error || !data?.message?.trim()) throw new Error('Falha ao gerar feedback.');
 
     const { data: insertData, error: insertError } = await supabase
         .from('ai_feedback')
         .insert({
             user_email: userEmail,
+            recipient_profile_id: profileId,
             message: data.message,
             is_read: false,
         })
         .select()
         .single();
 
-    if (insertError) throw insertError;
+    if (insertError || !insertData?.id || insertData.user_email !== userEmail || insertData.recipient_profile_id !== profileId) throw new Error('Feedback não confirmado.');
 
     return insertData;
 }
 
 // Helper to get stats (shared)
-async function getUserTaskStats(userName: string) {
-    const normalizeString = (str: string | undefined | null) => {
-        if (!str) return '';
-        return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-    };
-
-    const { data: tasksData } = await supabase
-        .from('project_tasks')
-        .select('*')
-        .neq('status', 'done')
-        .order('due_date', { ascending: true });
-
-    let userTasks: any[] = [];
-
-    if (tasksData) {
-        const targetName = normalizeString(userName);
-        userTasks = tasksData.filter((t: any) => {
-            const assigneeName = normalizeString(t.assignee);
-            if (!assigneeName || !targetName) return false;
-            return assigneeName === targetName ||
-                assigneeName.includes(targetName) ||
-                targetName.includes(assigneeName);
-        });
-    }
-
+async function getUserTaskStats(profileId: string) {
+    const [projects, tasks] = await Promise.all([activeProjectNames(), personalTasks(profileId)]);
+    const visible = new Set(projects.map(p => p.id));
+    const userTasks = tasks.filter(t => visible.has(t.project_id));
     const activeTasks = userTasks.filter(t => ['backlog', 'in_progress'].includes(t.status));
     const approvalTasks = userTasks.filter(t => t.status === 'approval');
-
-    // Normalize "today" to start of day local
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // Helper for local date parsing
-    const parseDate = (d: string) => {
-        if (!d) return new Date(0); // far past
-        const clean = d.split('T')[0];
-        const [y, m, day] = clean.split('-').map(Number);
-        return new Date(y, m - 1, day);
-    };
-
-    const overdueTasks = activeTasks.filter(t => t.due_date && parseDate(t.due_date) < today);
+    const overdueTasks = userTasks.filter(t => isOverdue(t));
     const highPriority = activeTasks.filter(t => t.priority === 'high');
 
     return { activeTasks, approvalTasks, overdueTasks, highPriority };
@@ -277,15 +247,15 @@ function isFeedbackStale(feedback: AiFeedback | undefined): boolean {
  * - Overdue tasks → always show latest; regenerate if stale (> 6 h) so message reflects real state.
  * - No overdue tasks → show latest UNREAD; generate positive reinforcement if none.
  */
-export async function getSmartUserFeedback(userEmail: string, userName: string): Promise<SmartFeedback> {
-    const { overdueTasks, activeTasks } = await getUserTaskStats(userName);
+export async function getSmartUserFeedback(userEmail: string, profileId: string, userName: string): Promise<SmartFeedback> {
+    const { overdueTasks, activeTasks } = await getUserTaskStats(profileId);
     const hasOverdue = overdueTasks.length > 0;
 
     // 1. Fetch latest feedback (read or unread)
     const { data: latestAny, error } = await supabase
         .from('ai_feedback')
         .select('*')
-        .eq('user_email', userEmail)
+        .eq('user_email', userEmail).eq('recipient_profile_id', profileId)
         .order('created_at', { ascending: false })
         .limit(1);
 
@@ -298,7 +268,7 @@ export async function getSmartUserFeedback(userEmail: string, userName: string):
         // If feedback is stale (older than 6 h or missing), regenerate so the
         // message reflects the CURRENT overdue state — not a past "all clear" message.
         if (isFeedbackStale(latest)) {
-            const newFeedback = await generateUserFeedback(userEmail, userName);
+            const newFeedback = await generateUserFeedback(userEmail, profileId, userName);
             return { feedback: newFeedback, isPersistent: true };
         }
         return { feedback: latest!, isPersistent: true };
@@ -312,7 +282,7 @@ export async function getSmartUserFeedback(userEmail: string, userName: string):
         // All messages read and no overdue: generate positive reinforcement
         // only if we haven't already done so in the last 6 h.
         if (isFeedbackStale(latest)) {
-            const newFeedback = await generateUserFeedback(userEmail, userName);
+            const newFeedback = await generateUserFeedback(userEmail, profileId, userName);
             return { feedback: newFeedback, isPersistent: false };
         }
 

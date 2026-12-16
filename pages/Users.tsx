@@ -1,25 +1,17 @@
 import PageHeading from '../components/PageHeading';
-import { canAccess } from '../lib/navigation';
+import { addProfile, canManageRole, editMembership, listProfiles, type Profile as AppUser } from '../modules/identidade/public';
+import { postNotice } from '../modules/trabalho/public';
+import { canAccess, type UserRole } from '../lib/navigation';
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
 import { createClient } from '@supabase/supabase-js';
 import NoticeModal from '../components/NoticeModal';
 import { Users as UsersIcon, Plus, Mail, Phone, Shield, Trash2, Edit, Bell, X } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 
-interface AppUser {
-    id: string; // generated uuid
-    name: string;
-    email: string;
-    phone: string;
-    role: 'leitor' | 'comercial' | 'gestor' | 'operacional';
-    created_at: string;
-}
-
 const Users: React.FC = () => {
-    const { userRole, fullName, avatarUrl, email } = useUserRole();
+    const { userRole, fullName, avatarUrl, email, profileId, refreshRole } = useUserRole();
 
-    // Shared State for Theme
+    const [failed, setFailed] = useState(false);
 
     // Users Data
     const [users, setUsers] = useState<AppUser[]>([]);
@@ -32,7 +24,7 @@ const Users: React.FC = () => {
         email: '',
         phone: '',
         password: '',
-        role: 'leitor' as 'leitor' | 'comercial' | 'gestor' | 'operacional' | 'cliente'
+        role: 'leitor' as UserRole
     });
     const [creating, setCreating] = useState(false);
 
@@ -47,20 +39,25 @@ const Users: React.FC = () => {
 
     const fetchUsers = async () => {
         setLoading(true);
-        // Assuming table 'app_users' exists
-        const { data, error } = await supabase.from('app_users').select('*').order('created_at', { ascending: false });
-        if (data) setUsers(data as AppUser[]);
-        setLoading(false);
+        setFailed(false);
+        try {
+            setUsers(await listProfiles());
+        } catch {
+            setFailed(true);
+        } finally {
+            setLoading(false);
+        }
     };
 
     const handleCreateUser = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canManageRole(userRole, newUser.role)) return;
         setCreating(true);
 
         try {
             // Check if user already exists in profile table
-            const { data: existing } = await supabase.from('app_users').select('id').eq('email', newUser.email).single();
-            if (existing) {
+            const address = newUser.email.trim().toLowerCase();
+            if (users.some(u => u.email.toLowerCase() === address)) {
                 alert('Este e-mail já está cadastrado no sistema (perfil encontrado).');
                 setCreating(false);
                 return;
@@ -85,7 +82,7 @@ const Users: React.FC = () => {
             // If the user already exists in Auth (from previous attempts), we just need to creates their profile.
             // This avoids "email rate limit" caused by calling signUp repeatedly on an existing user.
             const { data: loginData, error: loginError } = await tempSupabase.auth.signInWithPassword({
-                email: newUser.email,
+                email: address,
                 password: newUser.password
             });
 
@@ -96,7 +93,7 @@ const Users: React.FC = () => {
                 // If login fails, try to Sign Up
                 console.log('User not found (or wrong pass), attempting creation.');
                 const { data: signUpData, error: signUpError } = await tempSupabase.auth.signUp({
-                    email: newUser.email,
+                    email: address,
                     password: newUser.password,
                     options: {
                         data: { full_name: newUser.name }
@@ -120,23 +117,14 @@ const Users: React.FC = () => {
                 authUser = signUpData.user;
             }
 
-            // Create the user profile in app_users using the admin's client
-            if (authUser) {
-                const { error: dbError } = await supabase.from('app_users').insert([{
-                    id: authUser.id,
-                    name: newUser.name,
-                    email: newUser.email,
-                    phone: newUser.phone,
-                    role: newUser.role
-                }]);
-
-                if (dbError) throw dbError;
-
-                setShowModal(false);
-                setNewUser({ name: '', email: '', phone: '', password: '', role: 'leitor' });
-                fetchUsers();
-                alert('Usuário vinculado e cadastrado com sucesso!');
+            if (!authUser?.id || authUser.email?.toLowerCase() !== address || authUser.identities?.length === 0) {
+                throw new Error('Não foi possível confirmar o cadastro de acesso.');
             }
+            await addProfile(authUser.id, { name: newUser.name, email: address, phone: newUser.phone, role: newUser.role });
+            setShowModal(false);
+            setNewUser({ name: '', email: '', phone: '', password: '', role: 'leitor' });
+            await fetchUsers();
+            alert('Perfil cadastrado. O acesso depende da confirmação do e-mail.');
         } catch (error: any) {
             console.error('Error in handleCreateUser:', error);
             const msg = error.message || 'Erro inesperado ao criar usuário.';
@@ -146,55 +134,26 @@ const Users: React.FC = () => {
         }
     };
 
-    const handleDeleteUser = async (id: string) => {
-        if (!confirm('Tem certeza que deseja remover este usuário?')) return;
-        const { error } = await supabase.from('app_users').delete().eq('id', id);
-        if (error) alert('Erro ao deletar.');
-        else fetchUsers();
-    };
-
-    const handleUpdateRole = async (userId: string, newRole: string) => {
-        const { error } = await supabase.from('app_users').update({ role: newRole }).eq('id', userId);
-        if (error) {
-            alert('Erro ao atualizar permissão.');
-        } else {
-            fetchUsers();
+    const handleMembership = async (user: AppUser, role?: UserRole) => {
+        if (!role && !confirm('Remover o perfil de ' + user.email + '?')) return;
+        try {
+            await editMembership(userRole, user, role);
+            if (user.id === profileId) await refreshRole();
+            await fetchUsers();
+        } catch (error) {
+            alert(error instanceof Error && error.message.startsWith('Transfira') ? error.message
+                : 'Alteração não confirmada. Atualize a lista antes de tentar novamente.');
         }
     };
 
     const handleCreateNotice = async (message: string, priority: 'normal' | 'importante' | 'urgente') => {
-        try {
-            // Reuse logic from Dashboard or simplified insert
-            // We need to ensure we have user info. 
-            // Since we use useUserRole, we might have it already, but let's be safe.
-
-            if (!email) {
-                alert('Erro: Usuário não identificado.');
-                return;
-            }
-
-            // If we rely on useUserRole, we have fullName.
-            const authorName = fullName || 'Gestor';
-
-            const { error } = await supabase.from('notices').insert([{
-                message: message,
-                author_email: email,
-                author_name: authorName,
-                priority: priority,
-                created_at: new Date().toISOString()
-            }]);
-
-            if (error) throw error;
-
-            alert('Aviso criado com sucesso!');
-        } catch (error) {
-            console.error('Error creating notice:', error);
-            alert('Erro ao criar aviso.');
-        }
+        await postNotice(message, priority, email, fullName);
+        alert('Aviso criado com sucesso!');
     };
 
     const getRoleBadge = (role: string) => {
         switch (role) {
+            case 'admin': return 'bg-amber-100 text-amber-800 border-amber-200';
             case 'gestor': return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 border-purple-200 dark:border-purple-800';
             case 'comercial': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800';
             case 'operacional': return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-orange-200 dark:border-orange-800';
@@ -220,6 +179,8 @@ const Users: React.FC = () => {
             <div className="bg-white dark:bg-neutral-900 rounded-c4 border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden">
                 {loading ? (
                     <div className="p-12 text-center text-slate-400">Carregando usuários...</div>
+                ) : failed ? (
+                    <p role="alert" className="p-5">Usuários indisponíveis. <button onClick={fetchUsers}>Tentar novamente</button></p>
                 ) : users.length === 0 ? (
                     <div className="p-16 flex flex-col items-center justify-center text-slate-400">
                         <UsersIcon className="w-12 h-12 mb-4 opacity-20" />
@@ -255,11 +216,11 @@ const Users: React.FC = () => {
                                             </div>
                                         </td>
                                         <td data-label="Nível de acesso" className="p-5">
-                                            {userRole === 'gestor' ? (
+                                            {canManageRole(userRole, user.role) ? (
                                                 <select
                                                     aria-label={`Nível de acesso de ${user.name}`}
                                                     value={user.role}
-                                                    onChange={(e) => handleUpdateRole(user.id, e.target.value)}
+                                                    onChange={(e) => handleMembership(user, e.target.value as UserRole)}
                                                     className={`px-2.5 py-1 rounded-c4 text-sm font-medium border cursor-pointer outline-none focus:ring-2 focus:ring-brand-coral/20 ${getRoleBadge(user.role)}`}
                                                 >
                                                     <option value="leitor">Leitor</option>
@@ -270,19 +231,19 @@ const Users: React.FC = () => {
                                                 </select>
                                             ) : (
                                                 <span className={`px-2.5 py-1 rounded-c4 text-xs font-bold border ${getRoleBadge(user.role)} uppercase tracking-wide`}>
-                                                    {user.role}
+                                                    {user.role}{user.role === 'admin' && ' · reservado'}
                                                 </span>
                                             )}
                                         </td>
                                         {userRole === 'gestor' && (
                                             <td data-label="Ações" className="p-5 text-right">
-                                                <button
-                                                    onClick={() => handleDeleteUser(user.id)}
+                                                {canManageRole(userRole, user.role) && <button
+                                                    onClick={() => handleMembership(user)}
                                                     className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
                                                     title="Excluir usuário"
                                                 >
                                                     <Trash2 className="w-4 h-4" />
-                                                </button>
+                                                </button>}
                                             </td>
                                         )}
                                     </tr>
@@ -372,7 +333,7 @@ const Users: React.FC = () => {
                                 </label>
                                 <select
                                     value={newUser.role}
-                                    onChange={(e) => setNewUser({ ...newUser, role: e.target.value as any })}
+                                    onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
                                     disabled={userRole !== 'gestor'}
                                     className="w-full px-4 py-3 border border-slate-300 dark:border-neutral-800 rounded-c4 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
                                     required

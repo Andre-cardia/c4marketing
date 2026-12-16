@@ -1,6 +1,8 @@
+import { useCompactCRM } from '../components/crm/CompactCRM';
+import { crmLeadPath } from '../modules/comercial/public';
 import PageHeading from '../components/PageHeading';
 import { canAccess } from '../lib/navigation';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -20,8 +22,10 @@ import {
   Wifi,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { chatReplies, chatReturns } from '../lib/commercialSession';
 
+import { useCRMChatThread } from '../lib/useCRMChatThread';
 import { useUserRole } from '../lib/UserRoleContext';
 import {
   CRMChatConversation,
@@ -30,16 +34,13 @@ import {
   CRMChatInstance,
   CRMChatInstanceFormState,
   CRMChatLeadSummary,
-  CRMChatMessage,
   CRMChatUser,
   EvolutionConnectMode,
   EvolutionOverview,
   connectEvolutionInstance,
-  createEmptyChatInstanceForm,
   fetchCRMChatConversations,
   fetchCRMChatInstance,
   fetchCRMChatLeadOptions,
-  fetchCRMChatMessages,
   fetchCRMChatUsers,
   formatChatDateTime,
   formatConversationClock,
@@ -50,11 +51,12 @@ import {
   getLeadDisplayLabel,
   getMessageBubbleClass,
   getUserDisplayLabel,
+  isInvalidJwtMessage as isReauthMessage,
   mapInstanceToForm,
+  markCRMConversationRead,
   normalizeConversationSearch,
   runCRMChatDiagnostics,
   saveEvolutionInstance,
-  sendEvolutionText,
   syncEvolutionInstance,
   updateCRMConversation,
 } from '../lib/crmChat';
@@ -67,15 +69,6 @@ const statusOptions: Array<{ value: CRMChatConversationStatus; label: string }> 
 ];
 
 const REAUTH_MESSAGE = 'Sua sessão expirou ou ficou inválida. Atualize a página ou faça login novamente para continuar usando o CRM Chat.';
-
-function isReauthMessage(message?: string | null) {
-  const normalized = (message || '').toLowerCase();
-  return normalized.includes('sessão expirou')
-    || normalized.includes('sessao expirou')
-    || normalized.includes('sessão inválida')
-    || normalized.includes('sessao invalida')
-    || normalized.includes('sua sessão expirou ou ficou inválida');
-}
 
 const SettingsToggle: React.FC<{
   label: string;
@@ -108,17 +101,20 @@ const SettingsToggle: React.FC<{
 
 const CRMChat: React.FC = () => {
   const navigate = useNavigate();
-  const { userRole, loading: roleLoading } = useUserRole();
-  const isReadOnly = false;
+  const { userRole, profileId, loading: roleLoading } = useUserRole();
+  const [params, setParams] = useSearchParams();
+  const isReadOnly = roleLoading || !canAccess(userRole, '/crm-chat');
+  const dashboardRequest = useRef(0);
+  const dashboardBusy = useRef(false);
+  const contextRevision = useRef(0);
+  const [conversationsReady, setConversationsReady] = useState(false);
+  const [dashboardReady, setDashboardReady] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [loadingMessages, setLoadingMessages] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [savingInstance, setSavingInstance] = useState(false);
   const [syncingInstance, setSyncingInstance] = useState(false);
   const [connectingInstance, setConnectingInstance] = useState(false);
-  const [savingContext, setSavingContext] = useState(false);
-  const [sendingMessage, setSendingMessage] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [authExpired, setAuthExpired] = useState(false);
@@ -127,42 +123,90 @@ const CRMChat: React.FC = () => {
   const [generatedQrPreview, setGeneratedQrPreview] = useState<string | null>(null);
   const [overview, setOverview] = useState<EvolutionOverview | null>(null);
   const [instance, setInstance] = useState<CRMChatInstance | null>(null);
-  const [instanceForm, setInstanceForm] = useState<CRMChatInstanceFormState>(createEmptyChatInstanceForm());
+  const [instanceDraft, setInstanceDraft] = useState<{ id?: string; form: CRMChatInstanceFormState } | null>(null);
+  const instanceForm = instanceDraft && instanceDraft.id === instance?.id ? instanceDraft.form : mapInstanceToForm(instance);
+  const setInstanceForm = (edit: (form: CRMChatInstanceFormState) => CRMChatInstanceFormState) =>
+    setInstanceDraft({ id: instance?.id, form: edit(instanceForm) });
   const [conversations, setConversations] = useState<CRMChatConversation[]>([]);
-  const [messages, setMessages] = useState<CRMChatMessage[]>([]);
   const [leads, setLeads] = useState<CRMChatLeadSummary[]>([]);
   const [users, setUsers] = useState<CRMChatUser[]>([]);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+  const compact = useCompactCRM();
+  const leadPicker = useRef<HTMLSelectElement>(null);
+  const chatHeader = useRef<HTMLElement>(null);
+  const [showConnection, setShowConnection] = useState(false);
+  const [defaultId, setDefaultId] = useState<string | null>(null);
   const [conversationSearch, setConversationSearch] = useState('');
-  const [composer, setComposer] = useState('');
-  const [leadDraft, setLeadDraft] = useState('');
-  const [assignedUserDraft, setAssignedUserDraft] = useState('');
-  const [statusDraft, setStatusDraft] = useState<CRMChatConversationStatus>('open');
+  // Mudar de contato é local. Apenas a volta explícita do CRM usa o endereço
+  // da conversa para evitar uma escrita no histórico a cada troca de seleção.
+  const location = useLocation();
+  const returnKey = JSON.stringify([profileId, location.key]);
+  const previous = chatReturns.get(returnKey);
+  const selectedConversationId = params.get('conversation_id') ?? previous?.conversationId ?? defaultId;
+  const originLead = params.get('lead_id') ?? previous?.leadId ?? null;
+  const matches = conversations.filter(row => row.id === selectedConversationId);
+  const selectedConversation = matches.length === 1 && params.getAll('conversation_id').length < 2
+    && params.getAll('lead_id').length < 2 && (originLead === null || (
+      !!originLead && matches[0].lead_id === originLead
+      && (!matches[0].contact?.lead_id || matches[0].contact.lead_id === originLead)
+    )) ? matches[0] : null;
+  const chooseConversation = (id: string) => {
+    chatReturns.delete(returnKey);
+    setDefaultId(id);
+    if (params.has('conversation_id') || params.has('lead_id')) setParams({}, { replace: true });
+  };
 
-  const selectedConversation = useMemo(
-    () => conversations.find((conversation) => conversation.id === selectedConversationId) || null,
-    [conversations, selectedConversationId]
-  );
-
-  const selectedLead = useMemo(
-    () => leads.find((lead) => lead.id === (leadDraft || selectedConversation?.lead_id || '')) || null,
-    [leadDraft, leads, selectedConversation]
-  );
-  const canSendMessages = !isReadOnly && !!selectedConversation && !!instance?.id && instance.status === 'connected';
-
-  const handleReauthRequired = (message?: string | null) => {
+  const handleReauthRequired = useCallback((message?: string | null) => {
+    ++dashboardRequest.current;
     setAuthExpired(true);
     setNotice(null);
     setPageError(message || REAUTH_MESSAGE);
     setLoading(false);
     setRefreshing(false);
-    setLoadingMessages(false);
     setSavingInstance(false);
     setSyncingInstance(false);
     setConnectingInstance(false);
-    setSavingContext(false);
-    setSendingMessage(false);
-  };
+  }, []);
+
+  const conversationInstance = selectedConversation?.instance_id === instance?.id
+    ? instance
+    : selectedConversation?.instance;
+  const connected = !!selectedConversation?.contact_id
+    && selectedConversation.contact?.id === selectedConversation.contact_id
+    && conversationInstance?.id === selectedConversation.instance_id
+    && conversationInstance?.status === 'connected'
+    && (!selectedConversation.instance || (
+      selectedConversation.instance.id === selectedConversation.instance_id
+      && selectedConversation.instance.status === 'connected'
+    ));
+  const thread = useCRMChatThread(
+    selectedConversation, !isReadOnly && !authExpired, dashboardReady && connected, handleReauthRequired
+  );
+  const { draft, history, leadId: leadDraft, assigneeId: assignedUserDraft, status: statusDraft } = thread;
+  const selectedLead = leads.find(lead => lead.id === leadDraft)
+    ?? (selectedConversation?.lead?.id === leadDraft ? selectedConversation.lead : null);
+  const linkedLeadId = selectedConversation?.lead_id;
+  const replyKey = JSON.stringify([profileId, thread.key, linkedLeadId]);
+  useLayoutEffect(() => {
+    if (!selectedConversation || !conversationsReady) return;
+    const reply = chatReplies.get(replyKey);
+    if (reply !== undefined) {
+      chatReplies.delete(replyKey);
+      thread.editText(reply);
+    }
+    if (originLead && compact) chatHeader.current?.scrollIntoView({ block: 'start' });
+  }, [replyKey, conversationsReady, originLead, compact]);
+  const linkedLead = linkedLeadId ? leads.find(lead => lead.id === linkedLeadId)
+    ?? (selectedConversation?.lead?.id === linkedLeadId ? selectedConversation.lead : null) : null;
+  const selectedUser = users.find(user => user.id === assignedUserDraft)
+    ?? (selectedConversation?.assigned_user?.id === assignedUserDraft ? selectedConversation.assigned_user : null);
+
+  const messageList = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  useLayoutEffect(() => {
+    if (!history.loaded) followLatest.current = true;
+    const list = messageList.current;
+    if (list && history.loaded && followLatest.current) list.scrollTop = list.scrollHeight;
+  }, [history.loaded, history.messages]);
 
   const handleRunDiagnostics = async () => {
     setRunningDiagnostics(true);
@@ -272,67 +316,41 @@ const CRMChat: React.FC = () => {
   }, [conversationSearch, conversations]);
 
   useEffect(() => {
-    if (!roleLoading) {
-      loadDashboard();
-    }
-  }, [roleLoading, authExpired]);
-
-  useEffect(() => {
-    if (!selectedConversationId) {
-      setMessages([]);
-      return;
-    }
-
-    loadMessages(selectedConversationId);
-  }, [selectedConversationId]);
-
-  useEffect(() => {
-    if (!selectedConversation) return;
-
-    setLeadDraft(selectedConversation.lead_id || '');
-    setAssignedUserDraft(selectedConversation.assigned_user_id || '');
-    setStatusDraft(selectedConversation.status);
-
-    if (selectedConversation.unread_count > 0 && !isReadOnly) {
-      updateCRMConversation(selectedConversation.id, { unread_count: 0 })
-        .then(() => {
-          setConversations((current) =>
-            current.map((conversation) =>
-              conversation.id === selectedConversation.id
-                ? { ...conversation, unread_count: 0 }
-                : conversation
-            )
-          );
-        })
-        .catch((error) => {
-          console.warn('Falha ao zerar unread_count da conversa:', error);
-        });
-    }
-  }, [isReadOnly, selectedConversation]);
-
-  useEffect(() => {
-    if (!instance) {
-      setInstanceForm(createEmptyChatInstanceForm());
-      return;
-    }
-
-    setInstanceForm(mapInstanceToForm(instance));
-  }, [instance]);
-
-  useEffect(() => {
-    if (authExpired) return;
+    if (isReadOnly || authExpired) return;
+    void loadDashboard();
     const interval = window.setInterval(() => {
-      loadDashboard({ silent: true, preserveSelection: true });
-      if (selectedConversationId) {
-        loadMessages(selectedConversationId, true);
-      }
+      if (!dashboardBusy.current) void loadDashboard({ silent: true });
     }, 15000);
+    return () => {
+      ++dashboardRequest.current;
+      window.clearInterval(interval);
+    };
+  }, [isReadOnly, authExpired]);
 
-    return () => window.clearInterval(interval);
-  }, [selectedConversationId, authExpired]);
+  useEffect(() => {
+    const observed = selectedConversation;
+    if (!observed?.unread_count || !observed.updated_at || !observed.last_message_at || authExpired || isReadOnly
+      || !history.loaded || history.pending || history.failure || history.observedVersion !== observed.updated_at
+      || history.messages.at(-1)?.sent_at !== observed.last_message_at) return;
 
-  const loadDashboard = async (options?: { silent?: boolean; preserveSelection?: boolean }) => {
-    if (authExpired) return;
+    void markCRMConversationRead(observed)
+      .then(confirmed => {
+        if (!confirmed) return;
+        setConversations(current => current.map(row =>
+          row.id === observed.id && row.updated_at === observed.updated_at
+            && row.unread_count === observed.unread_count && row.last_message_at === observed.last_message_at
+            ? { ...row, unread_count: 0, updated_at: confirmed.updated_at }
+            : row
+        ));
+      })
+      .catch(() => console.warn('Não foi possível confirmar a leitura da conversa.'));
+  }, [isReadOnly, selectedConversation, history, authExpired]);
+
+  const loadDashboard = async (options?: { silent?: boolean }) => {
+    if (authExpired || isReadOnly) return;
+    const request = ++dashboardRequest.current;
+    dashboardBusy.current = true;
+    const revision = contextRevision.current;
     const silent = options?.silent ?? false;
     if (!silent) {
       setLoading(true);
@@ -341,6 +359,7 @@ const CRMChat: React.FC = () => {
     }
     setPageError(null);
 
+    let listConfirmed = false;
     try {
       const [fetchedInstance, fetchedConversations, fetchedLeads, fetchedUsers] = await Promise.all([
         fetchCRMChatInstance(),
@@ -349,50 +368,42 @@ const CRMChat: React.FC = () => {
         fetchCRMChatUsers(),
       ]);
 
+      if (request !== dashboardRequest.current) return;
       setInstance(fetchedInstance);
-      setConversations(fetchedConversations);
       setLeads(fetchedLeads);
       setUsers(fetchedUsers);
 
-      setSelectedConversationId((current) => {
-        if (options?.preserveSelection && current && fetchedConversations.some((conversation) => conversation.id === current)) {
-          return current;
-        }
-        return fetchedConversations[0]?.id || null;
-      });
+      // A lista pode ter sido lida antes da confirmação de um novo vínculo.
+      if (revision === contextRevision.current) {
+        setConversations(fetchedConversations);
+        setConversationsReady(true);
+        listConfirmed = true;
+        setDefaultId((current) => {
+          if (!current) return fetchedConversations[0]?.id || null;
+          return fetchedConversations.some(row => row.id === current) ? current : null;
+        });
+      }
 
       const nextOverview = await getEvolutionOverview(fetchedInstance?.id);
+      if (request !== dashboardRequest.current) return;
       setOverview(nextOverview);
       setInstance(nextOverview.instance || fetchedInstance);
+      setDashboardReady(true);
     } catch (error: any) {
-      console.error('Erro ao carregar central de conversas:', error);
+      if (request !== dashboardRequest.current) return;
+      setDashboardReady(false);
+      if (!listConfirmed && revision === contextRevision.current) setConversationsReady(false);
       if (isReauthMessage(error.message)) {
-        handleReauthRequired(error.message);
+        handleReauthRequired();
       } else {
         setPageError(error.message || 'Não foi possível carregar a central de conversas.');
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  const loadMessages = async (conversationId: string, silent = false) => {
-    if (authExpired) return;
-    if (!silent) setLoadingMessages(true);
-
-    try {
-      const data = await fetchCRMChatMessages(conversationId);
-      setMessages(data);
-    } catch (error: any) {
-      console.error('Erro ao carregar mensagens:', error);
-      if (isReauthMessage(error.message)) {
-        handleReauthRequired(error.message);
-      } else if (!silent) {
-        setPageError(error.message || 'Não foi possível carregar as mensagens.');
+      if (request === dashboardRequest.current) {
+        dashboardBusy.current = false;
+        setLoading(false);
+        setRefreshing(false);
       }
-    } finally {
-      if (!silent) setLoadingMessages(false);
     }
   };
 
@@ -422,8 +433,9 @@ const CRMChat: React.FC = () => {
         remote: response.remote || null,
         stats: current?.stats,
       }));
+      setInstanceDraft(current => current === instanceDraft ? null : current);
       setNotice('Instância salva e provisionada na Evolution API.');
-      await loadDashboard({ silent: true, preserveSelection: true });
+      await loadDashboard({ silent: true });
     } catch (error: any) {
       console.error('Erro ao salvar instância:', error);
       if (isReauthMessage(error.message)) {
@@ -500,76 +512,66 @@ const CRMChat: React.FC = () => {
   };
 
   const handleSaveConversationContext = async () => {
-    if (!selectedConversation || authExpired) return;
-    setSavingContext(true);
-    setPageError(null);
-    setNotice(null);
+    if (!selectedConversation || authExpired || isReadOnly || draft.saving || draft.sending || thread.cannotUnlink) return;
+    thread.updateDraft(d => ({ ...d, saving: true, saved: false, contextError: undefined }));
 
     try {
-      await updateCRMConversation(selectedConversation.id, {
+      const confirmed = await updateCRMConversation(selectedConversation, {
         lead_id: leadDraft || null,
         assigned_user_id: assignedUserDraft || null,
         status: statusDraft,
       });
 
+      if (originLead && thread.isActive()) chooseConversation(selectedConversation.id);
+      ++contextRevision.current;
       setConversations((current) =>
         current.map((conversation) =>
           conversation.id === selectedConversation.id
+          && conversation.instance_id === selectedConversation.instance_id
+          && conversation.contact_id === selectedConversation.contact_id
             ? {
                 ...conversation,
-                lead_id: leadDraft || null,
-                assigned_user_id: assignedUserDraft || null,
-                status: statusDraft,
-                lead: leads.find((lead) => lead.id === leadDraft) || null,
-                assigned_user: users.find((user) => user.id === assignedUserDraft) || null,
+                ...confirmed,
+                contact: conversation.contact && { ...conversation.contact, lead_id: confirmed.lead_id },
+                lead: selectedLead,
+                assigned_user: selectedUser,
               }
             : conversation
         )
       );
-      setNotice('Contexto da conversa atualizado.');
+      thread.updateDraft(d => d.context === draft.context
+        ? { ...d, saving: false, saved: true, context: {} }
+        : { ...d, saving: false });
     } catch (error: any) {
-      console.error('Erro ao salvar contexto da conversa:', error);
-      if (isReauthMessage(error.message)) {
-        handleReauthRequired(error.message);
-      } else {
-        setPageError(error.message || 'Não foi possível salvar o contexto da conversa.');
-      }
-    } finally {
-      setSavingContext(false);
+      const contextError = error?.message || 'Não foi possível salvar o contexto da conversa.';
+      thread.updateDraft(d => ({ ...d, saving: false, contextError }));
+      if (thread.isActive() && isReauthMessage(contextError)) handleReauthRequired();
     }
   };
 
-  const handleSendMessage = async (event?: React.FormEvent) => {
-    event?.preventDefault();
-    if (!selectedConversation || !instance?.id || instance.status !== 'connected' || !composer.trim() || sendingMessage || isReadOnly || authExpired) return;
-
-    setSendingMessage(true);
-    setPageError(null);
-
-    try {
-      await sendEvolutionText({
-        conversationId: selectedConversation.id,
-        instanceId: instance.id,
-        text: composer.trim(),
-        leadId: leadDraft || selectedConversation.lead_id || null,
-      });
-
-      setComposer('');
-      await Promise.all([
-        loadMessages(selectedConversation.id, true),
-        loadDashboard({ silent: true, preserveSelection: true }),
-      ]);
-    } catch (error: any) {
-      console.error('Erro ao enviar mensagem:', error);
-      if (isReauthMessage(error.message)) {
-        handleReauthRequired(error.message);
-      } else {
-        setPageError(error.message || 'Não foi possível enviar a mensagem.');
-      }
-    } finally {
-      setSendingMessage(false);
-    }
-  };
+  const needsChoice = selectedConversation && (!linkedLeadId ||
+    (selectedConversation.contact?.lead_id && selectedConversation.contact.lead_id !== linkedLeadId));
+  const openLead = needsChoice ? (
+    <button type="button" className="c4-secondary" onClick={() => leadPicker.current?.focus()}>
+      Escolher oportunidade
+    </button>
+  ) : linkedLeadId && (
+    <button
+      disabled={authExpired || !conversationsReady || draft.saving || draft.sending}
+      onClick={() => {
+        if (!selectedConversation || !profileId) return;
+        chatReturns.set(returnKey, { conversationId: selectedConversation.id, leadId: linkedLeadId });
+        if (draft.text) chatReplies.set(replyKey, draft.text);
+        navigate(crmLeadPath(linkedLeadId), { state: {
+          chatOrigin: { conversationId: selectedConversation.id, leadId: linkedLeadId, profileId },
+        } });
+      }}
+      className={compact ? "c4-primary" : "inline-flex w-full items-center justify-center gap-2 rounded-c4 border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-black text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-300 dark:hover:bg-emerald-950/30"}
+    >
+      <CheckCircle2 size={16} />
+      Abrir CRM
+    </button>
+  );
 
   if (!roleLoading && !canAccess(userRole, '/crm-chat')) {
     return (
@@ -580,15 +582,21 @@ const CRMChat: React.FC = () => {
   }
 
   return (
-    <div className="space-y-5 text-slate-900 dark:text-neutral-100">
+    <div className="crm-chat space-y-3 lg:space-y-5 text-slate-900 dark:text-neutral-100">
       <PageHeading section="Chat CRM" title="Conversas">
           <button
-            onClick={() => loadDashboard({ preserveSelection: true })}
+            aria-label="Atualizar" title="Atualizar"
+            onClick={() => loadDashboard()}
             className="c4-secondary"
           >
             <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
-            Atualizar
+            <span className="crm-chat-caption">Atualizar</span>
           </button>
+          {compact && <button className="c4-secondary" aria-label="Conexão" title="Conexão" aria-expanded={showConnection}
+            onClick={() => setShowConnection(show => !show)}>
+            <Settings2 size={16} /><span className="crm-chat-caption">Conexão</span>
+          </button>}
+          {(!compact || showConnection) && <>
           <button
             onClick={handleSyncInstance}
             disabled={!instance?.id || syncingInstance}
@@ -613,11 +621,12 @@ const CRMChat: React.FC = () => {
             {connectingInstance ? <Loader2 size={16} className="animate-spin" /> : <Phone size={16} />}
             Código de pareamento
           </button>
+          </>}
       </PageHeading>
 
       {(pageError || notice) && (
         <div
-          className={`rounded-c4 border px-4 py-3 text-sm ${
+          className={`rounded-c4 border px-3 py-2 lg:px-4 lg:py-3 text-sm ${
             pageError
               ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
@@ -650,7 +659,7 @@ const CRMChat: React.FC = () => {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)_360px]">
+      <div className="grid gap-3 lg:gap-4 xl:grid-cols-[320px_minmax(0,1fr)_360px]">
         <aside className="overflow-hidden rounded-c4 border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black/40">
           <div className="border-b border-slate-200 p-4 dark:border-neutral-800">
             <div className="flex items-center gap-2 rounded-c4 border border-slate-200 bg-slate-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-950">
@@ -664,7 +673,7 @@ const CRMChat: React.FC = () => {
             </div>
           </div>
 
-          <div className="max-h-[calc(100vh-280px)] overflow-y-auto custom-scrollbar">
+          <div className="max-h-[28dvh] lg:max-h-[calc(100vh-280px)] overflow-y-auto custom-scrollbar">
             {loading ? (
               <div className="flex items-center justify-center px-4 py-12 text-sm text-slate-400 dark:text-neutral-500">
                 <Loader2 size={18} className="mr-2 animate-spin" /> Carregando conversas...
@@ -679,7 +688,10 @@ const CRMChat: React.FC = () => {
                 return (
                   <button
                     key={conversation.id}
-                    onClick={() => setSelectedConversationId(conversation.id)}
+                    onClick={() => {
+                      chooseConversation(conversation.id);
+                      if (compact) chatHeader.current?.scrollIntoView({ block: 'start' });
+                    }}
                     className={`w-full border-b border-slate-100 px-4 py-3 text-left transition last:border-b-0 dark:border-neutral-900 ${
                       selected
                         ? 'bg-brand-coral/8'
@@ -718,8 +730,8 @@ const CRMChat: React.FC = () => {
           </div>
         </aside>
 
-        <section className="flex min-h-[640px] flex-col overflow-hidden rounded-c4 border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black/40">
-          <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-neutral-800">
+        <section ref={chatHeader} className="scroll-mt-3 flex h-[calc(100dvh-220px)] min-h-[440px] flex-col overflow-hidden rounded-c4 border border-slate-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black/40 xl:min-h-[640px]">
+          <div className="flex items-center justify-between gap-2 lg:gap-4 border-b border-slate-200 px-4 py-2 lg:px-5 lg:py-4 dark:border-neutral-800">
             {selectedConversation ? (
               <>
                 <div className="min-w-0">
@@ -727,8 +739,8 @@ const CRMChat: React.FC = () => {
                     <h2 className="truncate text-lg font-black text-slate-950 dark:text-white">
                       {getConversationTitle(selectedConversation)}
                     </h2>
-                    <span className={`rounded-full px-2 py-1 text-[10px] font-black uppercase tracking-widest ${getConnectionBadgeClass(instance?.status)}`}>
-                      {getConnectionLabel(instance?.status)}
+                    <span className={`rounded-full px-2 py-1 text-[10px] font-black uppercase tracking-widest ${getConnectionBadgeClass(conversationInstance?.status)}`}>
+                      {getConnectionLabel(conversationInstance?.status)}
                     </span>
                   </div>
                   <p className="mt-1 truncate text-xs text-slate-500 dark:text-neutral-500">
@@ -736,34 +748,50 @@ const CRMChat: React.FC = () => {
                   </p>
                 </div>
                 <button
-                  onClick={() => loadMessages(selectedConversation.id)}
+                  aria-label="Atualizar chat"
+                  onClick={() => thread.read('latest')}
+                  disabled={authExpired || history.pending === 'older'}
                   className="inline-flex items-center gap-2 rounded-c4 border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-neutral-800 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:text-white"
                 >
-                  <RefreshCw size={14} className={loadingMessages ? 'animate-spin' : ''} />
-                  Atualizar chat
+                  <RefreshCw size={14} className={history.pending ? 'animate-spin' : ''} />
+                  {!compact && 'Atualizar chat'}
                 </button>
               </>
             ) : (
               <div>
                 <h2 className="text-lg font-black text-slate-950 dark:text-white">Selecione uma conversa</h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-neutral-500">
-                  Escolha um contato para visualizar o histórico e responder.
+                  {conversationsReady && (params.has('conversation_id') || !!originLead)
+                    ? 'Conversa ou vínculo indisponível. Escolha um contato na lista.'
+                    : 'Escolha um contato para visualizar o histórico e responder.'}
                 </p>
               </div>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto bg-slate-50/70 px-5 py-5 dark:bg-neutral-950/50">
+          {compact && openLead && (
+            <div className="crm-chat-lead">
+              <span>{needsChoice ? 'Confira o vínculo' : linkedLead?.company_name || 'Oportunidade vinculada'}</span>
+              {openLead}
+            </div>
+          )}
+          <div
+            ref={messageList}
+            onScroll={({ currentTarget: list }) => {
+              followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+            }}
+            className="flex-1 overflow-y-auto bg-slate-50/70 px-5 py-5 dark:bg-neutral-950/50"
+          >
             {!selectedConversation ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-slate-400 dark:text-neutral-500">
                 <MessageSquare size={36} className="mb-3 opacity-40" />
                 <p className="text-sm font-semibold">Nenhuma conversa selecionada.</p>
               </div>
-            ) : loadingMessages ? (
+            ) : !history.loaded && history.pending ? (
               <div className="flex h-full items-center justify-center text-sm text-slate-400 dark:text-neutral-500">
                 <Loader2 size={18} className="mr-2 animate-spin" /> Carregando mensagens...
               </div>
-            ) : messages.length === 0 ? (
+            ) : !history.loaded ? null : history.messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-slate-400 dark:text-neutral-500">
                 <Clock size={34} className="mb-3 opacity-40" />
                 <p className="text-sm font-semibold">Ainda não há mensagens persistidas.</p>
@@ -771,7 +799,17 @@ const CRMChat: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {messages.map((message) => (
+                {history.hasOlder && (
+                  <button
+                    type="button"
+                    className="c4-secondary mx-auto"
+                    disabled={!!history.pending || authExpired || history.failure?.older === false}
+                    onClick={() => thread.read('older')}
+                  >
+                    {history.pending === 'older' ? 'Carregando…' : 'Carregar mensagens anteriores'}
+                  </button>
+                )}
+                {history.messages.map((message) => (
                   <div
                     key={message.id}
                     className={`max-w-[78%] rounded-2xl px-4 py-3 shadow-sm ${getMessageBubbleClass(message.direction)}`}
@@ -788,7 +826,10 @@ const CRMChat: React.FC = () => {
                       {message.body || `[${message.message_type}]`}
                     </p>
                     <p className="mt-2 text-[11px] font-semibold opacity-70">
-                      {message.status}
+                      {message.direction === 'outbound' && message.status === 'queued' && message.external_message_id
+                        ? 'Entrega pendente. Confira no provedor antes de reenviar.'
+                        : ({ queued: 'Na fila', sent: 'Enviada', delivered: 'Entregue', received: 'Recebida',
+                            read: 'Lida', failed: 'Falha no envio' } as const)[message.status]}
                     </p>
                   </div>
                 ))}
@@ -796,22 +837,46 @@ const CRMChat: React.FC = () => {
             )}
           </div>
 
-          <form onSubmit={handleSendMessage} className="border-t border-slate-200 p-4 dark:border-neutral-800">
+          <form
+            key={thread.key}
+            onSubmit={event => { event.preventDefault(); void thread.send(); }}
+            className="border-t border-slate-200 p-4 dark:border-neutral-800">
             <div className="flex flex-col gap-3">
+              {selectedConversation && thread.leadMismatch && (
+                <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
+                  {thread.cannotUnlink
+                    ? 'O contato já tem um lead. Selecione o vínculo atual ou salve outro lead antes de enviar.'
+                    : 'Salve o vínculo no contexto da conversa antes de enviar.'}
+                </p>
+              )}
+              {history.failure && (
+                <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+                  {history.failure.message}{' '}
+                  <button type="button" className="underline" disabled={!!history.pending || authExpired}
+                    onClick={() => thread.read('retry')}>Tentar novamente</button>
+                </p>
+              )}
+              {draft.sendError && (
+                <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+                  {draft.sendError.message} Confira o histórico antes de reenviar.{' '}
+                  <button type="button" className="underline" disabled={!!history.pending || authExpired}
+                    onClick={() => { void loadDashboard({ silent: true }); thread.read('latest'); }}>Rever histórico</button>
+                </p>
+              )}
               <textarea
-                value={composer}
-                onChange={(event) => setComposer(event.target.value)}
+                value={draft.text}
+                onChange={(event) => thread.editText(event.target.value)}
                 rows={3}
                 placeholder={
                   isReadOnly
                     ? 'Perfil leitor não pode enviar mensagens.'
-                    : !instance?.id
+                    : !conversationInstance?.id
                     ? 'Configure a instância para começar a enviar.'
-                    : instance.status !== 'connected'
+                    : !connected
                     ? 'Conecte o WhatsApp antes de enviar mensagens.'
                     : 'Digite a resposta para o contato.'
                 }
-                disabled={!canSendMessages}
+                disabled={isReadOnly || authExpired || !connected}
                 className="w-full rounded-c4 border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-brand-coral dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100 dark:placeholder:text-neutral-600"
               />
               <div className="flex items-center justify-between gap-3">
@@ -820,14 +885,10 @@ const CRMChat: React.FC = () => {
                 </p>
                 <button
                   type="submit"
-                  disabled={
-                    sendingMessage
-                    || !canSendMessages
-                    || !composer.trim()
-                  }
+                  disabled={!thread.canSend}
                   className="inline-flex items-center gap-2 rounded-c4 bg-brand-coral px-4 py-2 text-sm font-black text-white transition hover:bg-brand-coral/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {sendingMessage ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                  {draft.sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                   Enviar
                 </button>
               </div>
@@ -835,8 +896,8 @@ const CRMChat: React.FC = () => {
           </form>
         </section>
 
-        <aside className="space-y-4 overflow-y-auto custom-scrollbar">
-          <section className="rounded-c4 border border-slate-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-black/40">
+        <aside className="flex min-w-0 flex-col gap-4 overflow-y-auto custom-scrollbar">
+          <section className="order-last lg:order-none rounded-c4 border border-slate-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-black/40">
             <div className="flex items-center gap-2">
               <Wifi size={16} className="text-brand-coral" />
               <h3 className="text-sm font-black uppercase tracking-[0.2em] text-slate-500 dark:text-neutral-500">
@@ -1051,10 +1112,16 @@ const CRMChat: React.FC = () => {
                   </label>
                   <select
                     value={leadDraft}
-                    onChange={(event) => setLeadDraft(event.target.value)}
+                    ref={leadPicker}
+                    aria-label="Lead vinculado"
+                    disabled={authExpired || isReadOnly}
+                    onChange={(event) => thread.editContext({ leadId: event.target.value })}
                     className="w-full rounded-c4 border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-coral dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
                   >
                     <option value="">Sem vínculo</option>
+                    {leadDraft && !leads.some(lead => lead.id === leadDraft) && (
+                      <option value={leadDraft}>{selectedLead ? getLeadDisplayLabel(selectedLead) : 'Lead vinculado fora da lista'}</option>
+                    )}
                     {leads.map((lead) => (
                       <option key={lead.id} value={lead.id}>
                         {lead.name} • {lead.company_name}
@@ -1069,7 +1136,9 @@ const CRMChat: React.FC = () => {
                   </label>
                   <select
                     value={assignedUserDraft}
-                    onChange={(event) => setAssignedUserDraft(event.target.value)}
+                    aria-label="Responsável"
+                    disabled={authExpired || isReadOnly}
+                    onChange={(event) => thread.editContext({ assigneeId: event.target.value })}
                     className="w-full rounded-c4 border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-coral dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
                   >
                     <option value="">Não atribuído</option>
@@ -1087,7 +1156,9 @@ const CRMChat: React.FC = () => {
                   </label>
                   <select
                     value={statusDraft}
-                    onChange={(event) => setStatusDraft(event.target.value as CRMChatConversationStatus)}
+                    aria-label="Status da conversa"
+                    disabled={authExpired || isReadOnly}
+                    onChange={(event) => thread.editContext({ status: event.target.value as CRMChatConversationStatus })}
                     className="w-full rounded-c4 border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-coral dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
                   >
                     {statusOptions.map((option) => (
@@ -1100,12 +1171,14 @@ const CRMChat: React.FC = () => {
 
                 <button
                   onClick={handleSaveConversationContext}
-                  disabled={savingContext || isReadOnly}
+                  disabled={draft.saving || draft.sending || isReadOnly || authExpired || thread.cannotUnlink}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-c4 border border-slate-200 bg-white px-4 py-2.5 text-sm font-black text-slate-900 transition hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:hover:border-neutral-700"
                 >
-                  {savingContext ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                  {draft.saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                   Salvar contexto
                 </button>
+                {draft.saved && <p role="status" className="text-sm text-emerald-600">Contexto da conversa atualizado.</p>}
+                {draft.contextError && <p role="alert" className="text-sm text-rose-600">{draft.contextError}</p>}
 
                 <div className="grid gap-3 rounded-c4 border border-slate-200 bg-slate-50 px-3 py-3 dark:border-neutral-800 dark:bg-neutral-950">
                   <div className="flex items-start gap-3">
@@ -1113,7 +1186,7 @@ const CRMChat: React.FC = () => {
                     <div className="min-w-0">
                       <p className="text-[11px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-neutral-600">Lead atual</p>
                       <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
-                        {getLeadDisplayLabel(selectedLead || selectedConversation.lead)}
+                        {linkedLeadId && !linkedLead ? 'Lead fora da lista' : getLeadDisplayLabel(linkedLead)}
                       </p>
                     </div>
                   </div>
@@ -1122,21 +1195,13 @@ const CRMChat: React.FC = () => {
                     <div className="min-w-0">
                       <p className="text-[11px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-neutral-600">Responsável</p>
                       <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
-                        {getUserDisplayLabel(users.find((user) => user.id === assignedUserDraft) || selectedConversation.assigned_user)}
+                        {getUserDisplayLabel(selectedUser)}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {(selectedLead || selectedConversation.lead) && (
-                  <button
-                    onClick={() => navigate('/crm')}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-c4 border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-black text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-                  >
-                    <CheckCircle2 size={16} />
-                    Abrir CRM
-                  </button>
-                )}
+                {!compact && openLead}
               </div>
             )}
           </section>

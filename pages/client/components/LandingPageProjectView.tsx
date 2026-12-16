@@ -1,12 +1,29 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { formPath } from '../../../modules/externalForms/public';
 import { Layout, CheckCircle2, Clock, CheckCircle, File, LayoutTemplate, MessageSquare, Settings, TrendingUp } from 'lucide-react';
 
 interface LandingPageProjectViewProps {
     project: any;
     pages: any[];
+    preview: boolean;
+    unavailable?: boolean;
+    retry: () => void;
 }
 
-export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ project, pages }) => {
+export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ project, pages, preview, unavailable, retry }) => {
+    const surveyPending = project.survey_status !== 'completed';
+    const accessPending = project.account_setup_status !== 'completed';
+    const action = surveyPending && !project.has_survey ? 'lp-survey'
+        : accessPending && !project.has_access ? 'lp-access' : null;
+    const path = action && formPath(action, project.id);
+    const actionText = action === 'lp-survey' ? 'Responder pesquisa inicial' : 'Preencher guia de acessos';
+    const status = action ? 'Aguardando respostas'
+        : surveyPending || accessPending ? 'Em validação'
+        : project.briefing_status !== 'completed' ? 'Aguardando briefing'
+        : unavailable ? 'Fase indisponível'
+        : pages.length && pages.every(page => page.status === 'delivered') ? 'Entregue' : 'Em desenvolvimento';
+
 
     const STATUS_FLOW = [
         { id: 'content_received', label: 'Recebimento de Conteúdos', icon: File },
@@ -31,7 +48,15 @@ export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ 
             </div>
 
             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 relative z-10">
-                {/* KPI Cards */}
+                {path && (preview ? <p>Próxima ação do cliente — {actionText}</p> :
+                    <Link to={path} className="c4-primary">{actionText}</Link>)}
+                {((surveyPending && project.has_survey) || (accessPending && project.has_access)) && (
+                    <div className="space-y-2">
+                        <p>Respostas recebidas. Enquanto a validação estiver pendente, você pode revisá-las.</p>
+                        {!preview && surveyPending && project.has_survey && <Link className="block underline" to={formPath('lp-survey', project.id)!}>Revisar pesquisa</Link>}
+                        {!preview && accessPending && project.has_access && <Link className="block underline" to={formPath('lp-access', project.id)!}>Revisar guia de acessos</Link>}
+                    </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     <div className="bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#1E293B] p-5 rounded-xl relative overflow-hidden group hover:border-[#334155] transition-all">
                         <div className="absolute top-0 right-0 p-5 opacity-5 group-hover:opacity-10 transition-opacity">
@@ -43,7 +68,7 @@ export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ 
                                 <div className="w-8 h-8 rounded-full bg-green-500/10 flex items-center justify-center">
                                     <CheckCircle2 className="text-green-500 w-4 h-4" />
                                 </div>
-                                {project.briefing_status === 'completed' ? 'Em Desenvolvimento' : 'Aguardando Briefing'}
+                                {status}
                             </div>
                         </div>
                         <div className="mt-4 pt-4 border-t border-slate-200 dark:border-[#1E293B] text-[10px] text-slate-500 flex items-center gap-1 font-medium">
@@ -57,12 +82,12 @@ export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ 
                             <Layout size={80} className="text-[#F06C6C] transform translate-x-4 -translate-y-4" />
                         </div>
                         <div className="relative z-10">
-                            <p className="text-slate-500 text-xs font-bold mb-2 uppercase tracking-wider font-montserrat">Páginas em Produção</p>
+                            <p className="text-slate-500 text-xs font-bold mb-2 uppercase tracking-wider font-montserrat">Páginas cadastradas</p>
                             <div className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
                                 <div className="w-8 h-8 rounded-full bg-[#F06C6C]/10 flex items-center justify-center">
                                     <Layout className="text-[#F06C6C] w-4 h-4" />
                                 </div>
-                                {pages.length}
+                                {unavailable ? '—' : pages.length}
                             </div>
                         </div>
                         <div className="mt-4 pt-4 border-t border-slate-200 dark:border-[#1E293B] text-[10px] text-slate-500 flex items-center gap-1 font-medium">
@@ -77,13 +102,15 @@ export const LandingPageProjectView: React.FC<LandingPageProjectViewProps> = ({ 
                     <h3 className="text-sm font-bold text-slate-400 mb-4 uppercase tracking-widest font-montserrat px-1">Páginas</h3>
 
                     <div className="space-y-6">
-                        {pages.length === 0 ? (
+                        {unavailable ? <p role="alert">Não foi possível listar as páginas.{' '}
+                            <button className="underline" onClick={retry}>Tentar novamente</button>
+                        </p> : pages.length === 0 ? (
                             <div className="p-12 border border-dashed border-slate-300 dark:border-[#1E293B] rounded-xl text-center bg-slate-50 dark:bg-[#0F172A]/50">
                                 <div className="w-16 h-16 bg-slate-200 dark:bg-[#1E293B] rounded-full flex items-center justify-center mx-auto mb-4">
                                     <Layout className="text-slate-500 dark:text-slate-600" size={32} />
                                 </div>
-                                <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2 font-montserrat">Nenhuma Landing Page encontrada</h3>
-                                <p className="text-slate-500">Estamos preparando suas páginas. Em breve aparecerão aqui.</p>
+                                <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2 font-montserrat">Nenhuma página cadastrada ainda</h3>
+                                <p className="text-slate-500">As etapas de cada página aparecerão aqui quando a produção começar.</p>
                             </div>
                         ) : (
                             pages.map(page => (

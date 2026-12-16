@@ -1,18 +1,9 @@
 import { agendaQuestion, agendaAnswer } from './agenda';
 import { supabase } from './supabase';
 
-export interface BrainDocument {
-    id: string;
-    content: string;
-    metadata: Record<string, any>;
-    similarity?: number;
-}
-
-export interface AskBrainResponse {
-    answer: string;
-    documents: BrainDocument[];
-    meta?: Record<string, any>;
-}
+import { TRAFFIC_SESSION_PREFIX, brainResult, isUuid, validBrainAnswer, type AskBrainResponse } from '../supabase/functions/_shared/brain-result';
+export { TRAFFIC_SESSION_PREFIX, LEGACY_TRAFFIC_SESSION_MARKERS, isTrafficSession, normalizeText } from '../supabase/functions/_shared/brain-result';
+export type { AskBrainResponse, BrainDocument, BrainSuccess, BrainFailure } from '../supabase/functions/_shared/brain-result';
 
 export interface ChatSession {
     id: string;
@@ -29,7 +20,7 @@ export interface ChatMessage {
 }
 
 function isInvalidJwtMessage(message: string): boolean {
-    const normalized = (message || '').toLowerCase();
+    const normalized = typeof message === 'string' ? message.toLowerCase() : '';
     return normalized.includes('invalid jwt')
         || normalized.includes('jwt expired')
         || normalized.includes('token is expired')
@@ -43,6 +34,7 @@ function isInvalidJwtMessage(message: string): boolean {
 
 type ChatBrainPayload = {
     query: string;
+    request_id: string;
     session_id: string | null;
     client_today?: string;
     client_tz?: string;
@@ -82,16 +74,16 @@ async function callChatBrainDirect(payload: ChatBrainPayload, bearerToken: strin
     });
 
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        const details = body?.error || body?.message || `HTTP ${res.status}`;
-        throw new Error(details);
-    }
+    return transportResult(body, res.status);
+}
 
-    return {
-        answer: body?.answer || 'Não consegui gerar resposta neste momento. Tente novamente.',
-        documents: Array.isArray(body?.documents) ? body.documents : [],
-        meta: body?.meta && typeof body.meta === 'object' ? body.meta : undefined,
-    };
+function transportResult(body: any, status: number): AskBrainResponse {
+    if (status === 403) return { ok: false, code: 'forbidden' };
+    if (status === 401 || isInvalidJwtMessage(body?.error?.message ?? body?.error ?? body?.message)) {
+        return { ok: false, code: 'reauth' };
+    }
+    if (status < 200 || status >= 300) return { ok: false, code: 'unavailable' };
+    return brainResult(body);
 }
 
 async function callChatBrainInvoke(payload: ChatBrainPayload, bearerToken?: string | null): Promise<AskBrainResponse> {
@@ -103,16 +95,10 @@ async function callChatBrainInvoke(payload: ChatBrainPayload, bearerToken?: stri
     });
 
     if (error) {
-        const details = await parseInvokeError(error, 'Falha ao consultar o Segundo Cérebro');
-        throw new Error(details);
+        const details = await parseInvokeError(error, '');
+        return transportResult({ error: details }, error.context?.status || 503);
     }
-
-    const body = (data && typeof data === 'object') ? (data as Record<string, any>) : {};
-    return {
-        answer: body?.answer || 'Não consegui gerar resposta neste momento. Tente novamente.',
-        documents: Array.isArray(body?.documents) ? body.documents : [],
-        meta: body?.meta && typeof body.meta === 'object' ? body.meta : undefined,
-    };
+    return transportResult(data, 200);
 }
 
 async function getValidAccessToken(): Promise<string | null> {
@@ -145,7 +131,7 @@ async function parseInvokeError(error: any, fallback: string): Promise<string> {
     if (typeof error === 'object' && error !== null && 'context' in error) {
         try {
             const body = await (error as any).context.json();
-            if (body?.error) details = body.error;
+            if (body?.error) details = body.error.message || body.error;
             else if (body?.message) details = body.message;
         } catch {
             // keep fallback details
@@ -153,17 +139,6 @@ async function parseInvokeError(error: any, fallback: string): Promise<string> {
     }
 
     return details;
-}
-
-function buildReauthRequiredResponse(details?: string): AskBrainResponse {
-    return {
-        answer: 'Sua sessão expirou ou ficou inválida. Por favor, atualize a página ou faça login novamente para continuar usando o agente.',
-        documents: [],
-        meta: {
-            auth: 'reauth_required',
-            ...(details ? { reason: details } : {}),
-        },
-    };
 }
 
 export async function addToBrain(content: string, metadata: Record<string, any> = {}) {
@@ -177,7 +152,7 @@ export async function addToBrain(content: string, metadata: Record<string, any> 
 
     if (error) {
         const details = await parseInvokeError(error, 'Falha ao enviar conteúdo para o cérebro');
-        if (details.toLowerCase().includes('invalid jwt')) {
+        if (isInvalidJwtMessage(details)) {
             const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
             const retryToken = refreshed?.session?.access_token;
             if (!refreshError && retryToken) {
@@ -191,18 +166,14 @@ export async function addToBrain(content: string, metadata: Record<string, any> 
         }
     }
 
-    if (error) {
-        console.error('Error adding to brain:', error);
-        throw error;
-    }
-
+    if (error || data?.success !== true || data?.error) throw new Error('Envio não confirmado.');
     return data;
 }
 
 export async function askBrain(
     query: string,
     sessionId?: string,
-    options?: { forcedAgent?: string }
+    options?: { forcedAgent?: string; requestId?: string }
 ): Promise<AskBrainResponse> {
     const schedule = !options?.forcedAgent && agendaQuestion(query);
     if (schedule) return agendaAnswer(schedule);
@@ -211,6 +182,7 @@ export async function askBrain(
     const clientTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const payload: ChatBrainPayload = {
         query,
+        request_id: options?.requestId ?? crypto.randomUUID(),
         session_id: sessionId || null,
         client_today: clientToday,
         client_tz: clientTimezone,
@@ -219,93 +191,34 @@ export async function askBrain(
     if (options?.forcedAgent) {
         payload.forced_agent = options.forcedAgent;
     }
-    // Para agentes especializados (forced_agent), faz refresh proativo do token.
-    if (options?.forcedAgent) {
-        await supabase.auth.refreshSession().catch(() => null);
-    }
-
-    const initialToken = await getValidAccessToken();
-    if (!initialToken) {
-        return buildReauthRequiredResponse('missing_or_expired_session');
-    }
-
     try {
-        // Sempre enviar o token explicitamente para evitar chamadas anônimas no Edge Function.
-        return await callChatBrainInvoke(payload, initialToken);
-    } catch (firstError: any) {
-        const firstMessage = firstError?.message || String(firstError);
-        console.error('askBrain first attempt failed:', firstMessage);
-
-        // Se o JWT do usuário estiver inválido, tenta com sessão renovada.
-        if (isInvalidJwtMessage(firstMessage)) {
-            // Tenta chamada direta com o token atual antes do refresh
-            // para evitar perda de sessão em refresh com estado inconsistente.
-            try {
-                return await callChatBrainDirect(payload, initialToken);
-            } catch (directInitialError: any) {
-                const directInitialMessage = directInitialError?.message || String(directInitialError);
-                console.error('askBrain direct attempt with initial token failed:', directInitialMessage);
-                if (!isInvalidJwtMessage(directInitialMessage)) {
-                    return {
-                        answer: `Falha de integração com o Segundo Cérebro. Detalhes: ${directInitialMessage}`,
-                        documents: [],
-                    };
-                }
+        let token = await getValidAccessToken();
+        // Só repetimos automaticamente em uma rejeição de autenticação, antes
+        // de executar a pergunta. Nunca reenviar uma ação após falha do provedor.
+        for (let attempt = 0; token && attempt < 2; attempt++) {
+            const invoked = await callChatBrainInvoke(payload, token);
+            if (invoked.ok === true || invoked.code !== 'reauth') return invoked;
+            const direct = await callChatBrainDirect(payload, token);
+            if (direct.ok === true || direct.code !== 'reauth') return direct;
+            if (attempt === 0) {
+                const { data, error } = await supabase.auth.refreshSession();
+                token = error ? null : normalizeAccessToken(data?.session?.access_token);
             }
-
-            await supabase.auth.refreshSession().catch(() => null);
-            const retryToken = await getValidAccessToken();
-
-            try {
-                if (retryToken) {
-                    return await callChatBrainInvoke(payload, retryToken);
-                }
-            } catch (secondError: any) {
-                const secondMessage = secondError?.message || String(secondError);
-                console.error('askBrain second attempt (refresh + invoke) failed:', secondMessage);
-                if (!isInvalidJwtMessage(secondMessage)) {
-                    return {
-                        answer: `Falha de integração com o Segundo Cérebro. Detalhes: ${secondMessage}`,
-                        documents: [],
-                    };
-                }
-            }
-
-            if (retryToken) {
-                try {
-                    return await callChatBrainDirect(payload, retryToken);
-                } catch (thirdError: any) {
-                    const thirdMessage = thirdError?.message || String(thirdError);
-                    console.error('askBrain third attempt (direct fetch) failed:', thirdMessage);
-                    if (!isInvalidJwtMessage(thirdMessage)) {
-                        return {
-                            answer: `Falha de integração com o Segundo Cérebro. Detalhes: ${thirdMessage}`,
-                            documents: [],
-                        };
-                    }
-                }
-            }
-
-            return buildReauthRequiredResponse('invalid_jwt_after_refresh');
         }
-
-        return {
-            answer: `Falha de integração com o Segundo Cérebro. Detalhes: ${firstMessage}`,
-            documents: [],
-        };
+        return { ok: false, code: 'reauth' };
+    } catch {
+        return { ok: false, code: 'unavailable' };
     }
 }
 
 export async function createChatSession(title: string = 'Nova Conversa'): Promise<ChatSession> {
     const { data, error } = await supabase
-        .rpc('create_chat_session', { title })
-        .select()
-        .single();
+        .rpc('create_chat_session', { title });
 
-    if (error) throw error;
+    if (error || !isUuid(data)) throw new Error('Sessão não confirmada.');
 
     return {
-        id: data as unknown as string,
+        id: data,
         title,
         created_at: new Date().toISOString(),
     };
@@ -317,8 +230,8 @@ export async function getChatSessions(): Promise<ChatSession[]> {
         .select('*')
         .order('created_at', { ascending: false });
 
-    if (error) throw error;
-    return data || [];
+    if (error || !Array.isArray(data)) throw new Error('Histórico indisponível.');
+    return data;
 }
 
 export async function getChatMessages(sessionId: string): Promise<ChatMessage[]> {
@@ -328,43 +241,26 @@ export async function getChatMessages(sessionId: string): Promise<ChatMessage[]>
         .eq('session_id', sessionId)
         .order('created_at', { ascending: true });
 
-    if (error) throw error;
-    return data;
+    if (error || !Array.isArray(data) || data.some(m => m.session_id !== sessionId)) {
+        throw new Error('Histórico indisponível.');
+    }
+    return data.filter(m => m.role === 'user' || (m.role === 'assistant' && validBrainAnswer(m.content)));
 }
 
-export async function addChatMessage(sessionId: string, role: 'user' | 'assistant', content: string) {
+export async function addChatMessage(sessionId: string, role: 'user' | 'assistant', content: string, id: string) {
+    if (role === 'assistant' && !validBrainAnswer(content)) throw new Error('Resposta inválida.');
     const { data, error } = await supabase.rpc('add_chat_message', {
         p_session_id: sessionId,
         p_role: role,
         p_content: content,
+        p_message_id: id,
     });
 
-    if (error) throw error;
+    if (error || !isUuid(data) || data !== id) throw new Error('Gravação não confirmada.');
     return data;
 }
 
 // --- Helper functions for session segregation ---
-
-export const TRAFFIC_SESSION_PREFIX = 'TrafficAgent:';
-export const LEGACY_TRAFFIC_SESSION_MARKERS = [
-    'agente de trafego - chat dedicado',
-    'agente de tráfego - chat dedicado',
-    'agente de gestao de trafego',
-    'agente especialista em gestao de trafego',
-];
-
-export function normalizeText(value: string): string {
-    return (value || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-}
-
-export function isTrafficSession(session: ChatSession): boolean {
-    const normalizedTitle = normalizeText(session.title || '');
-    if (normalizedTitle.startsWith(normalizeText(TRAFFIC_SESSION_PREFIX))) return true;
-    return LEGACY_TRAFFIC_SESSION_MARKERS.some((marker) => normalizedTitle.includes(normalizeText(marker)));
-}
 
 export function formatTrafficSessionTitle(session: ChatSession): string {
     const title = session.title || '';
@@ -386,20 +282,16 @@ export async function deleteChatSession(sessionId: string) {
         p_session_id: sessionId,
     });
 
-    if (error) throw error;
+    if (error || data !== true) throw new Error('Exclusão não confirmada.');
     return data;
 }
 
-/**
- * Persists an AI-generated session title to the database.
- * Acts as a reliable client-side fallback in case the backend's own update fails.
- */
 export async function updateChatSessionTitle(sessionId: string, title: string): Promise<void> {
-    const { error } = await supabase.rpc('update_chat_session_title', {
+    const { error, data } = await supabase.rpc('update_chat_session_title', {
         p_session_id: sessionId,
         p_title: title,
     });
-    if (error) throw error;
+    if (error || data !== true) throw new Error('Título não confirmado.');
 }
 
 export async function getProjectCredentials(acceptanceId: number): Promise<string | null> {

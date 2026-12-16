@@ -1,156 +1,99 @@
+import { ProjectQueueLink, ProjectService } from '../../components/projects/ProjectQueue';
+import { DeliveryCard } from '../../components/projects/DeliveryCard';
+import { CopyFormLink } from '../../modules/externalForms/public';
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useSearchParams, useParams } from 'react-router-dom';
 import PageHeading from '../../components/PageHeading';
 import { ArrowLeft, Layout, Send, CheckCircle, Settings, Users, Plus, Edit, Eye, MessageSquare, Trash2, PenTool, LayoutTemplate, Share2, Activity } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { loadLandingProject, createLandingPage, updateLandingPage, setLandingStage,
+    type LandingPage, type LandingStageField } from '../../modules/operacao/public';
 import SurveyAnswersModal from './lp/SurveyAnswersModal';
 import AccessGuideModal from '../../components/AccessGuideModal';
-import { getCompanyDisplayName } from '../../lib/utils';
 
-interface LandingPageProject {
-    id: string;
-    acceptance_id: string;
-    survey_status: 'pending' | 'completed';
-    account_setup_status: 'pending' | 'completed';
-    briefing_status: 'pending' | 'completed';
-    survey_data?: any;
-    access_guide_data?: any;
-}
-
-interface LandingPage {
-    id: string;
-    name: string;
-    status: 'content_received' | 'design' | 'approval' | 'adjustments' | 'delivered';
-    created_at: string;
-}
 
 const LandingPageManagement: React.FC = () => {
     const { id } = useParams<{ id: string }>();
-    const [companyName, setCompanyName] = useState<string>('');
-    const [lpProject, setLpProject] = useState<LandingPageProject | null>(null);
-    const [landingPages, setLandingPages] = useState<LandingPage[]>([]);
+    const [params] = useSearchParams();
+    const delivery = params.get('delivery');
+    return <ProjectService><LandingWorkspace key={id + ':' + delivery} id={id || ''} delivery={delivery} /></ProjectService>;
+};
+
+const LandingWorkspace = ({ id, delivery }: { id: string; delivery: string | null }) => {
+    const [result, setResult] = useState<Awaited<ReturnType<typeof loadLandingProject>> | null>(null);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [writeError, setWriteError] = useState(false);
     const [showSurveyModal, setShowSurveyModal] = useState(false);
     const [showAccessGuideModal, setShowAccessGuideModal] = useState(false);
+    const request = React.useRef(0);
 
-    // Shared Fetch Function
-    const loadProjectData = async () => {
-        if (!id) return;
+    const reload = async () => {
+        const current = ++request.current;
+        setLoading(true);
+        setFailed(false);
+        setWriteError(false);
         try {
-            // 1. Get Company Name
-            const { data: acceptance } = await supabase
-                .from('acceptances')
-                .select('company_name, company_alias')
-                .eq('id', id)
-                .single();
-
-            if (acceptance) setCompanyName(getCompanyDisplayName(acceptance.company_name, acceptance.company_alias));
-
-            // 2. Get Landing Page Project
-            const { data: lpData } = await supabase
-                .from('landing_page_projects')
-                .select('*')
-                .eq('acceptance_id', id)
-                .single();
-
-            if (lpData) {
-                setLpProject(lpData);
-                // 3. Fetch Landing Pages
-                const { data: pagesData } = await supabase
-                    .from('landing_pages')
-                    .select('*')
-                    .eq('landing_page_project_id', lpData.id)
-                    .order('created_at', { ascending: false });
-
-                if (pagesData) setLandingPages(pagesData);
-
-            } else {
-                // Create default project if not exists
-                const { data: newLp } = await supabase
-                    .from('landing_page_projects')
-                    .insert([{ acceptance_id: id }])
-                    .select()
-                    .single();
-
-                if (newLp) setLpProject(newLp);
-            }
-
-        } catch (error) {
-            console.error('Error loading data:', error);
+            const next = await loadLandingProject(id, delivery);
+            if (current !== request.current) return false;
+            setResult(next);
+            return next.state === 'ready';
+        } catch {
+            if (current === request.current) setFailed(true);
+            return false;
         } finally {
-            setLoading(false);
+            if (current === request.current) setLoading(false);
         }
     };
 
-    // Initial Load
     useEffect(() => {
-        loadProjectData();
+        void reload();
+        return () => { ++request.current; };
     }, [id]);
 
-    // Handler to refresh data when opening modal
-    const handleOpenSurveyModal = async () => {
-        await loadProjectData(); // Refresh data first
-        setShowSurveyModal(true);
-    };
-
-    const handleOpenAccessGuideModal = async () => {
-        await loadProjectData();
-        setShowAccessGuideModal(true);
-    };
-
-    const handleUpdateStatus = async (field: 'survey_status' | 'account_setup_status' | 'briefing_status', value: 'completed' | 'pending') => {
-        if (!lpProject) return;
-
-        const { error } = await supabase
-            .from('landing_page_projects')
-            .update({ [field]: value })
-            .eq('id', lpProject.id);
-
-        if (!error) {
-            setLpProject({ ...lpProject, [field]: value });
-        }
-    };
-
-    const handleCreateLandingPage = async () => {
-        if (!lpProject) return;
-
-        const pageName = prompt("Nome da Nova Landing Page (ex: LP Black Friday):");
-        if (!pageName) return;
-
-        const { data, error } = await supabase
-            .from('landing_pages')
-            .insert([{
-                landing_page_project_id: lpProject.id,
-                name: pageName,
-                status: 'content_received'
-            }])
-            .select()
-            .single();
-
-        if (data) {
-            setLandingPages([data, ...landingPages]);
-        }
-    };
-
-    const handleUpdatePageStatus = async (pageId: string, newStatus: LandingPage['status']) => {
-        const { error } = await supabase
-            .from('landing_pages')
-            .update({ status: newStatus })
-            .eq('id', pageId);
-
-        if (!error) {
-            setLandingPages(landingPages.map(p => p.id === pageId ? { ...p, status: newStatus } : p));
-        }
-    };
-
-    const handleDeletePage = async (pageId: string) => {
-        if (!confirm('Tem certeza que deseja apagar esta Landing Page?')) return;
-
-        const { error } = await supabase.from('landing_pages').delete().eq('id', pageId);
-        if (!error) {
-            setLandingPages(landingPages.filter(p => p.id !== pageId));
-        }
+    if (loading) return <div role="status" className="py-24 text-center">Carregando...</div>;
+    if (failed || result?.state !== 'ready') {
+        return <div className="c4-service">
+            <PageHeading section={<ProjectQueueLink />} title="Landing pages"
+                description={!failed && result?.state === 'pending' ? result.company : ''} />
+            <div className="c4-panel p-6 space-y-4">
+                <p role={failed ? 'alert' : 'status'}>{failed ? 'Não foi possível consultar a entrega.'
+                    : result?.state === 'pending' ? 'Preparando a entrega de Landing Page. Se a espera continuar, avise a gestão.'
+                    : 'Esta entrega não está disponível entre os projetos ativos.'}</p>
+                <button className="c4-secondary" onClick={reload}>Tentar novamente</button>
+            </div>
+        </div>;
     }
+
+    const { company: companyName, project: lpProject, pages: landingPages } = result;
+    const handleOpenSurveyModal = async () => { if (await reload()) setShowSurveyModal(true); };
+    const handleOpenAccessGuideModal = async () => { if (await reload()) setShowAccessGuideModal(true); };
+
+    const save = async (action: () => Promise<void>) => {
+        if (saving || writeError) return;
+        setSaving(true);
+        setShowSurveyModal(false);
+        setShowAccessGuideModal(false);
+        try {
+            await action();
+            await reload();
+        } catch {
+            setWriteError(true);
+        } finally {
+            setSaving(false);
+        }
+    };
+    const handleUpdateStatus = (field: LandingStageField, value: 'completed' | 'pending') =>
+        save(() => setLandingStage(lpProject, field, value));
+    const handleCreateLandingPage = () => {
+        const name = prompt('Nome da nova landing page')?.trim();
+        if (name) void save(() => createLandingPage(lpProject.id, name));
+    };
+    const handleUpdatePageStatus = (page: LandingPage, status: LandingPage['status']) =>
+        save(() => updateLandingPage(lpProject.id, page, status));
+    const handleDeletePage = (page: LandingPage) => {
+        if (confirm('Apagar a página “' + page.name + '”?')) void save(() => updateLandingPage(lpProject.id, page));
+    };
 
     const STATUS_FLOW = [
         { id: 'content_received', label: 'Recebimento de Conteúdos', icon: File },
@@ -158,23 +101,28 @@ const LandingPageManagement: React.FC = () => {
         { id: 'approval', label: 'Aprovação', icon: MessageSquare },
         { id: 'adjustments', label: 'Ajustes', icon: Settings },
         { id: 'delivered', label: 'Entrega', icon: CheckCircle }
-    ];
+    ] as const;
 
     // Helper to get status index
     const getStatusIndex = (status: string) => STATUS_FLOW.findIndex(s => s.id === status);
 
     const isSetupComplete = lpProject?.account_setup_status === 'completed' && lpProject?.briefing_status === 'completed';
 
-    if (loading) return <div className="py-24 text-center">Carregando...</div>;
+    if (saving) return <div className="py-24 text-center" role="status">Salvando…</div>;
+    if (writeError) return <div className="c4-panel p-6 space-y-4" role="alert">
+        <p>Não foi possível confirmar a alteração. Confira a versão atual antes de tentar novamente.</p>
+        <button className="c4-secondary" onClick={reload}>Consultar versão atual</button>
+    </div>;
 
     return (
         <div className="c4-service">
-            <PageHeading section={<Link to="/projects"><ArrowLeft size={15} />Projetos</Link>}
+            <PageHeading section={<ProjectQueueLink />}
                 title="Landing pages" description={companyName}>
                 <button className="c4-primary" onClick={handleCreateLandingPage}>
                     <Plus size={17} />Nova Landing Page
                 </button>
             </PageHeading>
+            <DeliveryCard contract={id} service="landing_page" delivery={result.project.id ?? delivery}/>
             <div className="c4-service-grid">
                     {/* 1. Survey */}
                     <div className="c4-panel p-5 xl:p-7">
@@ -189,17 +137,7 @@ const LandingPageManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/lp-survey/${lpProject?.id}`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Send size={16} />
-                                    Enviar Pesquisa
-                                </button>
+                                <CopyFormLink form="lp-survey" project={lpProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
@@ -263,17 +201,7 @@ const LandingPageManagement: React.FC = () => {
                             </div>
 
                             <div className="space-y-4">
-                                <button
-                                    onClick={() => {
-                                        const url = `${window.location.origin}/external/lp-access/${lpProject?.id}`;
-                                        navigator.clipboard.writeText(url);
-                                        alert('Link copiado para a área de transferência!');
-                                    }}
-                                    className="c4-secondary w-full"
-                                >
-                                    <Settings size={16} />
-                                    Enviar Guia de Acesso
-                                </button>
+                                <CopyFormLink form="lp-access" project={lpProject} acceptanceId={id} />
 
                                 <div className="pt-4 border-t border-slate-200 dark:border-neutral-700">
                                     <div className="flex items-center justify-between mb-3">
@@ -383,7 +311,7 @@ const LandingPageManagement: React.FC = () => {
                                 <div className="flex items-center gap-3">
                                     <span className="text-xs font-mono text-slate-500">{new Date(page.created_at).toLocaleDateString()}</span>
                                     <button
-                                        onClick={() => handleDeletePage(page.id)}
+                                        onClick={() => handleDeletePage(page)}
                                         className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                                         title="Apagar Landing Page"
                                     >
@@ -407,7 +335,7 @@ const LandingPageManagement: React.FC = () => {
                                                 disabled={!isNext && !isCompleted}
                                                 onClick={() => {
                                                     if (isNext || (isCompleted && idx !== currentIndex)) {
-                                                        handleUpdatePageStatus(page.id, step.id as any);
+                                                        handleUpdatePageStatus(page, step.id);
                                                     }
                                                 }}
                                                 className={`flex flex-col items-center justify-center p-4 rounded-xl border transition-all group relative overflow-hidden

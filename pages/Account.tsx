@@ -1,31 +1,20 @@
+import { activeProjectNames } from '../modules/operacao/public';
+import { personalTasks, type Task } from '../modules/trabalho/public';
+import { updateOwnProfile } from '../modules/identidade/public';
 import PageHeading from '../components/PageHeading';
 import AgendaSettings from '../components/AgendaSettings';
 import { canAccess } from '../lib/navigation';
-import { activeStatuses, formatDeadline, isAssignedTo, isOverdue } from '../lib/taskMetrics';
+import { formatDeadline, isOverdue } from '../lib/taskMetrics';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Camera, Save, User, Mail, Shield, AlertCircle, Loader2, Lock, Eye, EyeOff, Key, ClipboardList, Clock, Briefcase, ExternalLink, Activity, CheckCircle, AlertTriangle, Bot, Sparkles, MessageSquare, Trash2 } from 'lucide-react';
 import { useUserRole } from '../lib/UserRoleContext';
 import { supabase } from '../lib/supabase';
 import TaskModal from '../components/projects/TaskModal';
-import { getLatestFeedback, markFeedbackRead, generateUserFeedback, getSmartUserFeedback, AiFeedback } from '../lib/ai-agent';
+import { markFeedbackRead, generateUserFeedback, getSmartUserFeedback, AiFeedback } from '../lib/ai-agent';
 import { getCompanyDisplayName } from '../lib/utils';
 
-interface Task {
-    id: string;
-    title: string;
-    status: 'backlog' | 'in_progress' | 'approval' | 'done' | 'paused';
-    priority: 'low' | 'medium' | 'high';
-    due_date: string;
-    project_id: number;
-    description: string;
-    assignee: string;
-    attachment_url?: string;
-    attachments?: { name: string; url: string }[];
-    project_name?: string;
-}
-
 const Account: React.FC = () => {
-    const { email, userRole, taskAssignee, fullName: contextFullName, avatarUrl: contextAvatarUrl, refreshRole } = useUserRole();
+    const { email, userRole, profileId, fullName: contextFullName, avatarUrl: contextAvatarUrl, refreshRole } = useUserRole();
 
     const canManageTasks = canAccess(userRole, '/projects');
     const canViewCalendar = canAccess(userRole, '/meetings');
@@ -53,6 +42,7 @@ const Account: React.FC = () => {
     // AI Agent State
     const [aiMessage, setAiMessage] = useState<AiFeedback | null>(null);
     const [loadingAiMessage, setLoadingAiMessage] = useState(false);
+    const [feedbackError, setFeedbackError] = useState(false);
     const [isPersistent, setIsPersistent] = useState(false);
 
     useEffect(() => {
@@ -64,24 +54,15 @@ const Account: React.FC = () => {
         setMyTasks([]);
         setTasksFailed(false);
         setLoadingTasks(false);
-        if (!canManageTasks || !taskAssignee) return;
+        if (!canManageTasks || !profileId) return;
         const load = async () => {
             setLoadingTasks(true);
-            const { data, error } = await supabase.from('project_tasks')
-                .select('*')
-                .eq('assignee', taskAssignee)
-                .in('status', activeStatuses)
-                .order('due_date', { ascending: true });
+            const assigned = await personalTasks(profileId);
             if (cancelled) return;
-            if (error || !data) throw error;
-            const assigned = data.filter(task =>
-                activeStatuses.includes(task.status) && isAssignedTo(task.assignee, taskAssignee));
             if (!assigned.length) return;
-            const projects = await supabase.from('acceptances').select('id, company_name, company_alias, status')
-                .eq('status', 'Ativo').in('id', [...new Set(assigned.map(task => task.project_id))]);
+            const projects = await activeProjectNames();
             if (cancelled) return;
-            if (projects.error || !projects.data) throw projects.error;
-            const names = new Map(projects.data.filter(project => project.status === 'Ativo')
+            const names = new Map(projects.filter(project => project.status === 'Ativo')
                 .map(project => [project.id, getCompanyDisplayName(project.company_name, project.company_alias)]));
             setMyTasks(assigned.filter(task => names.has(task.project_id)).map(task => ({
                 ...task, project_name: names.get(task.project_id),
@@ -91,42 +72,43 @@ const Account: React.FC = () => {
             .catch(() => { if (!cancelled) setTasksFailed(true); })
             .finally(() => { if (!cancelled) setLoadingTasks(false); });
         return () => { cancelled = true; };
-    }, [canManageTasks, taskAssignee, taskRevision]);
+    }, [canManageTasks, profileId, taskRevision]);
 
     const initAiFeedback = useCallback(async (shouldForceNew = false) => {
-        if (!canManageTasks || !email || !contextFullName) return;
+        if (!canManageTasks || !email || !profileId) return;
 
         setLoadingAiMessage(true);
+        setFeedbackError(false);
         try {
             if (shouldForceNew) {
                 // Generate new feedback first
-                await generateUserFeedback(email, contextFullName);
+                await generateUserFeedback(email, profileId, contextFullName || 'Equipe');
             }
 
             // Fetch smart feedback (gets latest relevant)
-            let result = await getSmartUserFeedback(email, contextFullName);
+            let result = await getSmartUserFeedback(email, profileId, contextFullName || 'Equipe');
 
             if (!result.feedback && !shouldForceNew) {
                 // If initial load returned nothing, generate one (unless we just did)
-                await generateUserFeedback(email, contextFullName);
-                result = await getSmartUserFeedback(email, contextFullName);
+                await generateUserFeedback(email, profileId, contextFullName || 'Equipe');
+                result = await getSmartUserFeedback(email, profileId, contextFullName || 'Equipe');
             }
 
             setAiMessage(result.feedback);
             setIsPersistent(result.isPersistent);
 
         } catch (error) {
-            console.error('Error with AI Agent:', error);
+            setFeedbackError(true);
         } finally {
             setLoadingAiMessage(false);
         }
-    }, [canManageTasks, email, contextFullName]);
+    }, [canManageTasks, email, profileId, contextFullName]);
 
     useEffect(() => {
-        if (canManageTasks && email && contextFullName) {
+        if (canManageTasks && email && profileId) {
             initAiFeedback();
         }
-    }, [canManageTasks, initAiFeedback, email, contextFullName]);
+    }, [canManageTasks, initAiFeedback, email, profileId]);
 
     const handleMarkRead = async () => {
         if (!aiMessage) return;
@@ -140,7 +122,7 @@ const Account: React.FC = () => {
                 setAiMessage({ ...aiMessage, is_read: true });
             }
         } catch (error) {
-            console.error('Error marking read:', error);
+            setMessage({ type: 'error', text: 'Leitura do aviso não confirmada.' });
         }
     }
 
@@ -177,15 +159,7 @@ const Account: React.FC = () => {
                 .getPublicUrl(filePath);
 
             // 3. Update User Profile
-            const { error: updateError } = await supabase
-                .from('app_users')
-                .update({ avatar_url: publicUrl })
-                .eq('email', email);
-
-            if (updateError) {
-                throw updateError;
-            }
-
+            await updateOwnProfile(profileId, { avatar_url: publicUrl });
             await refreshRole(); // Refresh context to update Header
             setMessage({ type: 'success', text: 'Foto de perfil atualizada!' });
 
@@ -202,15 +176,7 @@ const Account: React.FC = () => {
             setSaving(true);
             setMessage(null);
 
-            const { error } = await supabase
-                .from('app_users')
-                .update({
-                    name: fullName,
-                    full_name: fullName,
-                })
-                .eq('email', email);
-
-            if (error) throw error;
+            await updateOwnProfile(profileId, { name: fullName, full_name: fullName });
 
             await refreshRole();
 
@@ -455,6 +421,10 @@ const Account: React.FC = () => {
                                                 <div className="h-2.5 bg-neutral-700 rounded w-full"></div>
                                                 <div className="h-2.5 bg-neutral-700 rounded w-3/4"></div>
                                             </div>
+                                        ) : feedbackError ? (
+                                            <p role="alert" className="text-neutral-300 text-sm">
+                                                Feedback indisponível. <button className="underline" onClick={() => initAiFeedback()}>Tentar novamente</button>
+                                            </p>
                                         ) : aiMessage ? (
                                             <div className="mt-2">
                                                 <div className={`rounded-xl p-4 border text-neutral-200 leading-relaxed text-sm font-medium shadow-sm ${isPersistent

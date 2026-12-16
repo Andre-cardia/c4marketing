@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { X, Bell, User, CheckCircle } from 'lucide-react';
 
 interface NoticeModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (message: string, priority: 'normal' | 'importante' | 'urgente') => void;
+    onSave: (message: string, priority: 'normal' | 'importante' | 'urgente') => Promise<void>;
     authorName: string | null;
     authorAvatar: string | null;
 }
@@ -19,15 +19,33 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
     const [message, setMessage] = useState('');
     const [priority, setPriority] = useState<'normal' | 'importante' | 'urgente'>('normal');
 
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(false);
+
+    const draft = useRef(0);
+    useLayoutEffect(() => {
+        setSaving(false);
+        setError(false);
+        return () => { ++draft.current; };
+    }, [isOpen]);
     if (!isOpen) return null;
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (message.trim()) {
-            onSave(message, priority);
+        if (!message.trim() || saving) return;
+        const revision = draft.current;
+        setSaving(true);
+        setError(false);
+        try {
+            await onSave(message, priority);
+            if (revision !== draft.current) return;
             setMessage('');
             setPriority('normal');
             onClose();
+        } catch {
+            if (revision === draft.current) setError(true);
+        } finally {
+            if (revision === draft.current) setSaving(false);
         }
     };
 
@@ -41,7 +59,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                         <Bell className="text-brand-coral" />
                         Novo Aviso
                     </h2>
-                    <button aria-label="Fechar aviso" onClick={onClose} className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 transition-colors">
+                    <button aria-label="Fechar aviso" disabled={saving} onClick={onClose} className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 transition-colors">
                         <X size={24} />
                     </button>
                 </div>
@@ -71,7 +89,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                         <label htmlFor="notice-text" className="block text-sm font-bold text-neutral-700 dark:text-neutral-300 mb-2">
                             Mensagem / Comunicado <span className="text-red-500">*</span>
                         </label>
-                        <textarea id="notice-text"
+                        <textarea id="notice-text" disabled={saving}
                             value={message}
                             onChange={(e) => setMessage(e.target.value)}
                             className="w-full h-32 px-4 py-3 bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-700 rounded-c4 focus:ring-2 focus:ring-brand-coral focus:border-transparent outline-none transition-all resize-none text-neutral-800 dark:text-white"
@@ -88,6 +106,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                         <div className="grid grid-cols-[1fr_1.3fr_1fr] gap-1.5 sm:gap-3">
                             <button
                                 type="button"
+                                disabled={saving}
                                 aria-pressed={priority === 'normal'} onClick={() => setPriority('normal')}
                                 className={`px-1 py-3 rounded-c4 border font-semibold text-xs sm:text-sm transition-all ${priority === 'normal'
                                     ? 'bg-neutral-100 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-600 text-neutral-800 dark:text-white ring-2 ring-neutral-400 dark:ring-neutral-500'
@@ -98,6 +117,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                             </button>
                             <button
                                 type="button"
+                                disabled={saving}
                                 aria-pressed={priority === 'importante'} onClick={() => setPriority('importante')}
                                 className={`px-1 py-3 rounded-c4 border font-semibold text-xs sm:text-sm transition-all ${priority === 'importante'
                                     ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-600 text-amber-600 dark:text-amber-400 ring-2 ring-amber-400'
@@ -108,6 +128,7 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                             </button>
                             <button
                                 type="button"
+                                disabled={saving}
                                 aria-pressed={priority === 'urgente'} onClick={() => setPriority('urgente')}
                                 className={`px-1 py-3 rounded-c4 border font-semibold text-xs sm:text-sm transition-all ${priority === 'urgente'
                                     ? 'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-600 text-red-600 dark:text-red-400 ring-2 ring-red-400'
@@ -119,17 +140,17 @@ const NoticeModal: React.FC<NoticeModalProps> = ({
                         </div>
                     </div>
 
-                    {/* Actions */}
+                    {error && <p role="alert">Publicação não confirmada. Confira os avisos e tente novamente.</p>}
                     <div className="flex flex-wrap gap-3">
                         <button
                             type="button"
-                            onClick={onClose}
+                            disabled={saving} onClick={onClose}
                             className="c4-secondary flex-1"
                         >
                             Cancelar
                         </button>
                         <button
-                            type="submit"
+                            type="submit" disabled={saving}
                             className="c4-primary flex-auto"
                         >
                             <CheckCircle size={20} />
