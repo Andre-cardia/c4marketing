@@ -32,8 +32,11 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const generation = useRef(0);
     const identity = useRef<string | null>(null);
     const refreshing = useRef(false);
+    const loggingAccess = useRef(new Set<string>());
 
-    const logAccess = async (userId: string, userEmail: string) => {
+    const logAccess = async (userId: string) => {
+        // O login e a atualização de perfil podem coincidir enquanto o primeiro POST aguarda resposta.
+        if (loggingAccess.current.has(userId)) return;
         const THROTTLE_MINUTES = 15;
         const lastLogKey = `lastAccessLog_${userId}`;
         const saved = localStorage.getItem(lastLogKey);
@@ -45,14 +48,28 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return; // Skip if logged recently
         }
 
+        loggingAccess.current.add(userId);
         try {
-            const { error } = await supabase.from('access_logs').insert({
-                user_id: userId,
-                user_email: userEmail
-            });
-            if (!error) localStorage.setItem(lastLogKey, now.toString());
+            // Uma recarga pode interromper a resposta depois do commit. Repetir a mesma
+            // chave faz o banco ignorar a duplicata sem dar permissão de editar o log.
+            const pendingKey = lastLogKey + '_pending';
+            const [start, previousId] = (sessionStorage.getItem(pendingKey) || '').split(':');
+            const elapsed = now - Number(start);
+            const retry = elapsed >= 0 && elapsed < THROTTLE_MINUTES * 60_000
+                && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(previousId);
+            const id = retry ? previousId : crypto.randomUUID();
+            const timestamp = retry ? start : String(now);
+            const pending = timestamp + ':' + id;
+            sessionStorage.setItem(pendingKey, pending);
+            const result = await supabase.rpc('record_profile_access', { p_request_id: id });
+            if (!result.error && result.data === id && sessionStorage.getItem(pendingKey) === pending) {
+                localStorage.setItem(lastLogKey, timestamp);
+                sessionStorage.removeItem(pendingKey);
+            }
         } catch (error) {
             console.error('Error logging access:', error);
+        } finally {
+            loggingAccess.current.delete(userId);
         }
     };
 
@@ -103,7 +120,7 @@ export const UserRoleProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 email: user.email,
             });
             setAccessError(null);
-            void logAccess(user.id, user.email);
+            void logAccess(user.id);
         } catch {
             if (current()) {
                 setProfile(emptyProfile);
