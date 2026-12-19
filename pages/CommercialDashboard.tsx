@@ -693,7 +693,7 @@ const CommercialDashboard: React.FC = () => {
                             O previsto inclui a mensalidade integral de quem teve vigência no mês. O fechamento considera
                             apenas contratos vigentes no último dia. O total previsto soma mensalidades e avulsos, sem indicar recebimento.
                         </p>
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto focus:ring-2" role="region" aria-label="Relatório financeiro por mês" tabIndex={0}>
                             <table className="w-full text-left border-collapse">
                                 <thead>
                                     <tr className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">

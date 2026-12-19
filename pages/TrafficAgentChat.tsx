@@ -194,7 +194,7 @@ export default function TrafficAgentChat() {
                                     className="w-full bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-slate-900 dark:text-slate-100 placeholder-slate-500 rounded-xl py-3 pl-4 pr-12 text-sm focus:outline-none focus:border-brand-coral/60"
                                 />
                                 <button
-                                    type="submit"
+                                    type="submit" aria-label="Enviar mensagem"
                                     disabled={!input.trim() || disabled}
                                     className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-brand-coral text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                                 >

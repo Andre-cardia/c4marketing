@@ -15,6 +15,16 @@ type Props = EditorProps & { sections: Section[]; submitLabel: string; intro?: R
 
 const inputStyle = 'w-full p-4 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-coral disabled:bg-slate-50';
 
+function SecretField({id,...props}: React.InputHTMLAttributes<HTMLInputElement>) {
+    const [visible, setVisible] = useState(false);
+    return <>
+        <input {...props} id={id} type={visible ? 'text' : 'password'} autoComplete="new-password"
+            spellCheck={false} autoCapitalize="none" onBlur={()=>setVisible(false)} />
+        <button type="button" className="min-h-11 font-semibold text-sm underline" aria-controls={id}
+            aria-pressed={visible} onClick={()=>setVisible(v=>!v)}>{visible?'Ocultar senha':'Mostrar senha'}</button>
+    </>;
+}
+
 export default function Questionnaire({ sections, submitLabel, intro, answers, change, locked, saving, submit, notice }: Props) {
     const [index, setIndex] = useState(0);
     const section = sections[index];
@@ -60,6 +70,9 @@ export default function Questionnaire({ sections, submitLabel, intro, answers, c
                                     </label>
                                 ))}
                             </div>
+                        ) : type === 'password' ? (
+                            <SecretField id={id} readOnly={locked} value={value} placeholder={placeholder} className={inputStyle}
+                                onChange={e => change(id, e.target.value)} />
                         ) : type === 'textarea' ? (
                             <textarea readOnly={locked} id={id} rows={4} value={value} placeholder={placeholder} className={inputStyle}
                                 onChange={e => change(id, e.target.value)} />

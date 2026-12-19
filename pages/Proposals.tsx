@@ -517,8 +517,8 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                                             {getSortIconProposal('responsible_name')}
                                         </button>
                                     </th>
-                                    <th className="p-5 font-bold">Link</th>
-                                    <th className="p-5 font-bold text-right">Ações</th>
+                                    <th className="p-5 font-bold">Ações</th>
+                                    {canManageFinancialReview && <th className="p-5 font-bold text-right">Gestão</th>}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800 text-sm text-neutral-600 dark:text-neutral-300">
@@ -545,7 +545,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                                                     <span>{proposal.responsible_name}</span>
                                                 </div>
                                             </td>
-                                            <td data-label="Link" className="p-5">
+                                            <td data-label="Ações" className="p-5">
                                                 <div className="flex items-center gap-3">
                                                     {canManageFinancialReview && <button disabled={acceptanceState !== 'ready'} onClick={()=>setSigning(proposal)} className="font-bold hover:underline">Assinatura</button>}
                                                     <button
@@ -553,7 +553,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                                                         className="text-neutral-400 hover:text-brand-coral p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
                                                         title="Copiar Link"
                                                     >
-                                                        <LinkIcon className="w-4 h-4" />
+                                                        <LinkIcon className="inline w-4 h-4" /> Copiar link
                                                     </button>
                                                     <a
                                                         href={`/p/${proposal.slug}`}
@@ -565,16 +565,19 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                                                     </a>
                                                 </div>
                                             </td>
-                                            <td data-label="Ações" className="p-5 text-right">
-                                                <button
+                                            {canManageFinancialReview && <td data-label="Gestão" className="p-5 text-right">
+                                                <details className="text-sm">
+                                                    <summary className="cursor-pointer py-2">Mais opções</summary>
+                                                    <button
                                                     onClick={() => handleDeleteProposal(proposal)}
                                                     disabled={acceptanceState !== 'ready'}
                                                     className="text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-2 rounded-lg transition-all"
                                                     title="Excluir Proposta"
                                                 >
-                                                    <Trash2 className="w-4 h-4" />
+                                                    <Trash2 className="inline w-4 h-4" /> Excluir proposta
                                                 </button>
-                                            </td>
+                                                </details>
+                                            </td>}
                                         </tr>
                                     ))}
                             </tbody>
@@ -623,6 +626,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                         onClick={() => filter('', false, !onlyDates)}>
                         {onlyDates ? 'Limpar filtro de datas' : `Conferir vigências (${periodCount})`}
                     </button>
+                    <p className="w-full">A revisão verifica valores. A vigência verifica datas, inclusive em contratos já revisados.</p>
                     {pendingBlockedFinancialReviewCount > 0 && (
                         <span className="w-full">
                             {pendingBlockedFinancialReviewCount} com receita não recorrente bloqueada na projeção.
@@ -651,6 +655,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                             const financial = getFinancialReviewPresentation(acc);
                             const pending = isFinancialReviewPending(acc);
                             const signed = !!acc.contract_snapshot?.signature;
+                            const warnings = periodWarnings(acc);
                             return <article key={acc.id} aria-label={`Contrato #${acc.id} · ${acc.company_name}`}
                                 className="grid gap-3 p-4 text-sm [overflow-wrap:anywhere]">
                                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
@@ -662,7 +667,11 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                                             ? 'Até ' + acc.expiration_date.split('-').reverse().join('/') : 'Sem data final'}</p>
                                     </div>
                                     <div className="grid justify-items-start gap-2">
-                                        <span className={`rounded-lg border px-2 py-1 text-xs font-bold ${financial.tone}`}>{financial.label}</span>
+                                        <span className={`rounded-lg border px-2 py-1 text-xs font-bold ${financial.tone}`}>{warnings.length && !pending ? 'Revisão registrada · conferir datas' : financial.label}</span>
+                                        {warnings.length > 0 && <div className="text-sm text-amber-900 dark:text-amber-200">
+                                            {warnings.map(w=><p key={w}>{w}</p>)}
+                                            <p>Confira a via do contrato antes de editar. Ajuste o início em Revisão financeira e o término em Cadastro e vigência.</p>
+                                        </div>}
                                         <span className="text-xs">{financial.detail}</span>
                                         {canManageFinancialReview
                                             ? <button className={pending ? 'c4-primary' : 'c4-secondary'} onClick={() => openFinancialReview(acc)}>

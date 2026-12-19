@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 import {
   corsHeaders,
+  chatReceipt,
   extractChatRecords,
   extractConnectedNumber,
   extractConnectionState,
@@ -13,12 +14,15 @@ import {
   extractPhoneFromJid,
   extractProfileName,
   extractQrCode,
+  extractReceipts,
   getErrorMessage,
   getEvolutionConfig,
   isGroupJid,
   jsonResponse,
   mapConnectionStatus,
   mapMessageStatus,
+  outboundInitialStatus,
+  receiptInstance,
   normalizePhoneDigits,
   normalizeWhatsAppJid,
   parsePossibleTimestamp,
@@ -132,6 +136,10 @@ async function upsertConversation(
     .maybeSingle();
 
   if (existingError) throw existingError;
+
+  // Mensagens atualizam a prévia somente pelo trigger AFTER INSERT. Um
+  // conflito concorrente de ID externo não pode regravar uma prévia antiga.
+  if (existing && !Object.keys(patch).length) return existing;
 
   const payload = {
     id: existing?.id,
@@ -309,17 +317,26 @@ async function processMessages(
     const remoteJid = record.remoteJid;
     if (!remoteJid || isGroupJid(remoteJid)) continue;
 
+    if (record.externalMessageId) {
+      const { data: existing, error } = await supabaseAdmin
+        .from('crm_chat_messages').select('id')
+        .eq('instance_id', instance.id).eq('external_message_id', record.externalMessageId)
+        .maybeSingle();
+      if (error) throw error;
+      if (existing) {
+        const receipt = chatReceipt(record.raw, instance.evolution_instance_name);
+        if (receipt && await applyReceipt(supabaseAdmin, receipt)) processed += 1;
+        continue;
+      }
+    }
+
     const contact = await upsertContact(supabaseAdmin, remoteJid, {
       pushName: record.pushName,
       profileName: record.profileName,
-      phoneNumber: extractPhoneFromJid(remoteJid),
+      phoneNumber: remoteJid.endsWith('@lid') ? null : extractPhoneFromJid(remoteJid),
     });
 
-    const conversation = await upsertConversation(supabaseAdmin, instance, contact, {
-      lead_id: contact.lead_id,
-      last_message_at: record.sentAt,
-      last_message_preview: record.body || `[${record.messageType}]`,
-    });
+    const conversation = await upsertConversation(supabaseAdmin, instance, contact);
 
     const basePayload = {
       conversation_id: conversation.id,
@@ -329,7 +346,7 @@ async function processMessages(
       external_message_id: record.externalMessageId,
       direction: record.fromMe ? 'outbound' : 'inbound',
       message_type: record.messageType,
-      status: mapMessageStatus(record.status),
+      status: record.fromMe ? outboundInitialStatus(record.status) : mapMessageStatus(record.status),
       sender_jid: record.senderJid || (record.fromMe ? instance.connected_jid : remoteJid),
       recipient_jid: record.recipientJid || (record.fromMe ? remoteJid : instance.connected_jid),
       body: record.body,
@@ -345,9 +362,11 @@ async function processMessages(
     if (record.externalMessageId) {
       const { error } = await supabaseAdmin
         .from('crm_chat_messages')
-        .upsert(basePayload, { onConflict: 'instance_id,external_message_id' });
+        .upsert(basePayload, { onConflict: 'instance_id,external_message_id', ignoreDuplicates: true });
 
       if (error) throw error;
+      const receipt = chatReceipt(record.raw, instance.evolution_instance_name);
+      if (receipt) await applyReceipt(supabaseAdmin, receipt);
     } else {
       const { error } = await supabaseAdmin
         .from('crm_chat_messages')
@@ -362,30 +381,18 @@ async function processMessages(
   return { processed };
 }
 
-async function processMessageUpdates(supabaseAdmin: any, instance: any, payload: Record<string, any>) {
-  const records = extractMessageRecords(payload);
+async function applyReceipt(supabaseAdmin: any, receipt: NonNullable<ReturnType<typeof chatReceipt>>) {
+  const { data, error } = await supabaseAdmin.rpc('apply_chat_receipt', receipt);
+  if (error) throw error;
+  return data === true;
+}
+
+async function processMessageUpdates(supabaseAdmin: any, name: string, payload: Record<string, any>) {
   let processed = 0;
-
-  for (const record of records) {
-    if (!record.externalMessageId) continue;
-
-    const { error } = await supabaseAdmin
-      .from('crm_chat_messages')
-      .update({
-        status: mapMessageStatus(record.status),
-        metadata: {
-          source: 'evolution-webhook',
-          raw_update: record.raw,
-        },
-      })
-      .eq('instance_id', instance.id)
-      .eq('external_message_id', record.externalMessageId);
-
-    if (error) throw error;
-    processed += 1;
+  for (const receipt of extractReceipts(payload, name)) {
+    if (await applyReceipt(supabaseAdmin, receipt)) processed += 1;
   }
-
-  return { processed };
+  return { processed, ignored: processed === 0 };
 }
 
 Deno.serve(async (req) => {
@@ -417,7 +424,9 @@ Deno.serve(async (req) => {
     const rawBody = await req.text();
     const payload = rawBody ? JSON.parse(rawBody) : {};
     const eventType = extractEventType(payload, url);
-    const instanceName = extractInstanceName(payload, url);
+    const messageEvent = ['MESSAGES_UPDATE', 'MESSAGES_UPSERT', 'SEND_MESSAGE'].includes(eventType || '');
+    const instanceName = messageEvent ? receiptInstance(payload, url) : extractInstanceName(payload, url);
+    if (messageEvent && !instanceName) return jsonResponse({ ok: true, ignored: true });
 
     if (!eventType) {
       return jsonResponse({ error: 'Evento do webhook não identificado.' }, 400);
@@ -431,11 +440,25 @@ Deno.serve(async (req) => {
 
     const storedEvent = await storeWebhookEvent(supabaseAdmin, instanceName, eventType, eventKey, payload);
     if (!storedEvent) {
+      // O recibo pode ter chegado antes da gravação da saída ou falhado.
+      // Repetir apenas a transição monotônica, inclusive em lotes parciais.
+      if (messageEvent && instanceName) {
+        const result = await processMessageUpdates(supabaseAdmin, instanceName, payload);
+        if (result.processed) {
+          const { error } = await supabaseAdmin.from('crm_chat_webhook_events')
+            .update({ status: 'processed', error_message: null, processed_at: new Date().toISOString() })
+            .eq('event_key', eventKey);
+          if (error) throw error;
+        }
+        return jsonResponse({ ok: true, duplicate: true, ...result });
+      }
       return jsonResponse({ ok: true, duplicate: true });
     }
 
     try {
-      const instance = instanceName ? await getOrCreateInstance(supabaseAdmin, instanceName) : null;
+      // Recibos nunca criam instâncias, contatos, conversas ou mensagens.
+      const instance = instanceName && eventType !== 'MESSAGES_UPDATE'
+        ? await getOrCreateInstance(supabaseAdmin, instanceName) : null;
       let result: Record<string, any> = { processed: 0 };
 
       if (eventType === 'CONNECTION_UPDATE' && instance) {
@@ -453,8 +476,8 @@ Deno.serve(async (req) => {
           payload,
           eventType === 'SEND_MESSAGE' ? 'outbound' : undefined
         );
-      } else if (eventType === 'MESSAGES_UPDATE' && instance) {
-        result = await processMessageUpdates(supabaseAdmin, instance, payload);
+      } else if (eventType === 'MESSAGES_UPDATE' && instanceName) {
+        result = await processMessageUpdates(supabaseAdmin, instanceName, payload);
       } else {
         result = { ignored: true };
       }

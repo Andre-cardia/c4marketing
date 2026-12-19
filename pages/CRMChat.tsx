@@ -100,6 +100,12 @@ const SettingsToggle: React.FC<{
 );
 
 const CRMChat: React.FC = () => {
+  // Uma troca de perfil invalida histórico em memória, respostas tardias e rascunhos.
+  const { profileId } = useUserRole();
+  return <CRMChatSession key={profileId} />;
+};
+
+const CRMChatSession: React.FC = () => {
   const navigate = useNavigate();
   const { userRole, profileId, loading: roleLoading } = useUserRole();
   const [params, setParams] = useSearchParams();
@@ -826,11 +832,29 @@ const CRMChat: React.FC = () => {
                       {message.body || `[${message.message_type}]`}
                     </p>
                     <p className="mt-2 text-[11px] font-semibold opacity-70">
-                      {message.direction === 'outbound' && message.status === 'queued' && message.external_message_id
-                        ? 'Entrega pendente. Confira no provedor antes de reenviar.'
+                      {message.direction === 'outbound' && ['queued', 'received', 'sent'].includes(message.status)
+                        ? message.status === 'sent'
+                          ? 'Enviada. Entrega ainda não confirmada.'
+                          : message.external_message_id
+                            ? 'Entrega pendente. Confira no provedor antes de reenviar.'
+                            : 'Sem confirmação de entrega ou identificador externo.'
                         : ({ queued: 'Na fila', sent: 'Enviada', delivered: 'Entregue', received: 'Recebida',
                             read: 'Lida', failed: 'Falha no envio' } as const)[message.status]}
                     </p>
+                    {message.direction === 'outbound' && message.external_message_id && (
+                      <details className="mt-1 break-words text-xs">
+                        <summary className="cursor-pointer py-2 font-semibold underline">Conferir recibo</summary>
+                        <p>Compare no provedor o contato, a instância e o ID desta saída.</p>
+                        {message.status==='queued' && <p>Na fila desde {new Date(message.sent_at).toLocaleString('pt-BR')} · {Math.max(0,Math.floor((Date.now()-Date.parse(message.sent_at))/86400000))} dia(s). Atualize o histórico antes de agir.</p>}
+                        <dl className="my-2 space-y-1">
+                          <div><dt>Contato</dt><dd>{getConversationTitle(selectedConversation)}</dd></div>
+                          <div><dt>Instância</dt><dd>{conversationInstance?.evolution_instance_name || message.instance_id}</dd></div>
+                          <div><dt>ID externo</dt><dd className="select-all break-all">{message.external_message_id}</dd></div>
+                        </dl>
+                        <button type="button" className="min-h-11 underline" disabled={!!history.pending || authExpired}
+                          onClick={() => thread.read('latest')}>Atualizar histórico sem enviar</button>
+                      </details>
+                    )}
                   </div>
                 ))}
               </div>
@@ -854,6 +878,11 @@ const CRMChat: React.FC = () => {
                   {history.failure.message}{' '}
                   <button type="button" className="underline" disabled={!!history.pending || authExpired}
                     onClick={() => thread.read('retry')}>Tentar novamente</button>
+                </p>
+              )}
+              {thread.pendingDuplicate && (
+                <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+                  Já existe uma saída igual pendente nesta conversa. Confira o recibo antes de repetir a mensagem.
                 </p>
               )}
               {draft.sendError && (

@@ -122,8 +122,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
     useEffect(() => {
         if (!isOpen || !acceptance) return;
-        const fallbackBillingStart = acceptance.earliestBillingDate ? '' : acceptance.acceptedAt ? acceptance.acceptedAt.split('T')[0] : '';
-        setBillingStartDate(acceptance.billingStartDate || fallbackBillingStart);
+        setBillingStartDate(acceptance.billingStartDate || '');
     }, [acceptance, isOpen]);
 
     const reviewedMonthlyFee = useMemo(() => Number(monthlyFeeInput) || 0, [monthlyFeeInput]);
@@ -348,15 +347,15 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                                 <div>
-                                    <p className="text-sm font-bold text-neutral-900 dark:text-white">Inicio da cobranca recorrente</p>
+                                    <p className="text-sm font-bold text-neutral-900 dark:text-white">Início da cobrança recorrente</p>
                                     <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                                        Defina a primeira competencia de cobranca. Ex.: assinou em fevereiro, mas comeca a pagar em abril.
+                                        Confira a primeira cobrança no documento assinado ou no acordo registrado. A data de aceite pode ser diferente.
                                     </p>
                                 </div>
                                 <div className="w-full md:w-64">
                                     <input
                                         type="date"
-                                        min={acceptance.earliestBillingDate}
+                                        aria-label="Início da cobrança recorrente" required min={acceptance.earliestBillingDate}
                                         value={billingStartDate}
                                         onChange={(event) => setBillingStartDate(event.target.value)}
                                         className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"

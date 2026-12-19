@@ -1,3 +1,4 @@
+import { ProjectDialog } from '../components/projects/ProjectDialog';
 import {
     addLeadActivity, addLeadFollowup, completeLeadFollowup, persistLead, readCRMBoard, readLeadDetails,
 } from '../modules/comercial/public';
@@ -1122,7 +1123,7 @@ const CRM: React.FC = () => {
             </section>}
 
             {showLeadModal && (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center">
+                <ProjectDialog label={editingLeadId ? 'Editar lead' : 'Novo lead'} close={() => { if (!savingLead) closeLeadModal(); }} className="bg-transparent w-[calc(100%-2rem)] max-w-[880px]">
                     <div className="w-full max-w-[880px] max-h-[90vh] overflow-y-auto custom-scrollbar bg-white dark:bg-neutral-900 rounded-c4 border border-neutral-200 dark:border-neutral-800 shadow-2xl">
                         <div className="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
                             <div>
@@ -1134,7 +1135,7 @@ const CRM: React.FC = () => {
                                 </h2>
                             </div>
                             <button
-                                onClick={closeLeadModal}
+                                aria-label="Fechar cadastro" disabled={savingLead} onClick={closeLeadModal}
                                 className="p-2 rounded-c4 text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                             >
                                 <X size={18} />
@@ -1330,7 +1331,7 @@ const CRM: React.FC = () => {
                             </div>
                         </form>
                     </div>
-                </div>
+                </ProjectDialog>
             )}
         </div>
     );

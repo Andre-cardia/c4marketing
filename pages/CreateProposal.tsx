@@ -592,7 +592,7 @@ function Composition({ storageKey, profileId, lead }: { storageKey: string; prof
 
                                 {!special && <div className="space-y-6">
                                     <div>
-                                        <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Mensalidade total</p>
+                                        <p className="text-xs text-slate-300 uppercase tracking-widest mb-1">Mensalidade total</p>
                                         <p className="text-3xl font-semibold break-words">{formatCurrency(monthlyTotal)}</p>
                                         <div className="mt-2 space-y-1">
                                             {newProposal.services.filter(s => isRecurringService(s.id)).map((s,i) => (
@@ -605,7 +605,7 @@ function Composition({ storageKey, profileId, lead }: { storageKey: string; prof
                                     </div>
 
                                     <div className="pt-6 border-t border-slate-700">
-                                        <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Investimento Pontual</p>
+                                        <p className="text-xs text-slate-300 uppercase tracking-widest mb-1">Investimento Pontual</p>
                                         <p className="text-2xl font-bold font-montserrat">{formatCurrency(oneTimeTotal)}</p>
                                         <div className="mt-2 space-y-1">
                                             {newProposal.services.filter(s => !isRecurringService(s.id) || isHybridService(s.id)).map((s,i) => (

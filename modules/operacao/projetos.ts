@@ -102,5 +102,5 @@ export async function assignContractOwner(project: Project, owner: string) {
     if (error || data?.id !== project.id || data.owner_id !== owner || !data.name) {
         throw new Error('Não foi possível confirmar a atribuição. Atualize os projetos e confira a equipe.');
     }
-    return { staff_id: owner, staff_name: String(data.name) };
+    return { confirmedAt: data.confirmed_at as string | undefined, staff_id: owner, staff_name: String(data.name) };
 }

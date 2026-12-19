@@ -13,6 +13,8 @@ const fields = [
 
 export default function TrafficAccessForm({ answers, change, submit, locked, saving, notice }: EditorProps) {
     const [invalid, setInvalid] = useState(false);
+    const [previous,setPrevious] = useState<Record<string,string>>({});
+    const skip = 'Não se aplica';
     const handleSubmit = (event: React.FormEvent) => {
         event.preventDefault();
         if (locked || saving) return;
@@ -25,9 +27,20 @@ export default function TrafficAccessForm({ answers, change, submit, locked, sav
         <h1 className="text-3xl font-bold text-center mb-6">Configuração de Acessos</h1>
         <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 space-y-8">
             {fields.map(field => <div key={field.id}>
-                <label htmlFor={field.id} className="block text-lg font-bold mb-2">{field.label}</label>
+                <label htmlFor={field.id} className="block text-lg font-bold mb-2">{field.label}{field.required && ' (obrigatório)'}</label>
+                {field.required && <label className="my-2 flex items-center gap-2 min-h-11">
+                    <input type="checkbox" disabled={locked || saving} checked={answers[field.id]===skip}
+                        onChange={event=>{
+                            if(event.target.checked){
+                                setPrevious(old=>({...old,[field.id]:String(answers[field.id]??'')}));
+                                change(field.id,skip);
+                            }else change(field.id,previous[field.id]??'');
+                            setInvalid(false);
+                        }}/>
+                    {field.id==='google_ads'?'Google Ads':'Meta Ads'} não se aplica a este projeto
+                </label>}
                 <p className="text-sm text-slate-500 mb-3">{field.help}</p>
-                <textarea id={field.id} required={field.required} rows={10} readOnly={locked} disabled={saving}
+                <textarea hidden={field.required && answers[field.id]===skip} id={field.id} required={field.required} rows={10} readOnly={locked} disabled={saving}
                     className="w-full p-4 rounded-xl border border-slate-300 font-mono text-sm disabled:bg-slate-50"
                     value={answers[field.id] ?? ''} onChange={event => change(field.id, event.target.value)} />
             </div>)}

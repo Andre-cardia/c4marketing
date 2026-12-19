@@ -1,3 +1,4 @@
+import { COMMERCIAL_EMAIL } from '../lib/commercialConditions';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarCheck, Clock } from 'lucide-react';
@@ -300,6 +301,7 @@ export default function AgendaBooking({
                         <button type="button" className="underline" onClick={() => setRetry((n) => n + 1)}>
                             Atualizar horários
                         </button>
+                        {slug && <a className="block py-2 font-semibold underline" href={`mailto:${COMMERCIAL_EMAIL}?subject=Agendar%20reuni%C3%A3o`}>Pedir um horário à C4 por e-mail</a>}
                     </p>
                 )}
             </fieldset>

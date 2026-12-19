@@ -1,3 +1,4 @@
+import PortalRequests from "../components/PortalRequests";
 import RepresentationCheck from '../components/projects/RepresentationCheck';
 import { serviceRoute, serviceLabel } from '../modules/operacao/public';
 import ManualProjectDialog from '../components/projects/ManualProjectDialog';
@@ -40,6 +41,7 @@ const Projects: React.FC = () => {
     const byPortal = pending === 'portal' || pending === 'both';
     const pendingOnly = byOwner || byPortal || pending === 'review' || pending === '1';
     const [ownersUnavailable, setOwnersUnavailable] = useState(false);
+    const [confirmedAt,setConfirmedAt] = useState<Record<number,string>>({});
     const [ownerConflicts, setOwnerConflicts] = useState<number[]>([]);
     const [owners, setOwners] = useState<{id: string; name: string; email: string}[]>([]);
     const searchTerm = searchParams.get('q') || '';
@@ -89,6 +91,7 @@ const Projects: React.FC = () => {
                 listProjects(), manualProjects(), canCreate ? projectChoices() : null,
             ]);
             if (request !== loadSequence.current) return;
+            setConfirmedAt(choices.status === 'fulfilled' ? choices.value?.owner_confirmations ?? {} : {});
             setOwnersUnavailable(choices.status === 'rejected');
             setOwnerConflicts(choices.status === 'fulfilled' ? choices.value?.owner_conflicts ?? [] : []);
             setOwners(choices.status === 'fulfilled' ? choices.value?.owners ?? [] : []);
@@ -199,7 +202,8 @@ const Projects: React.FC = () => {
         setNotice('');
         setActionError('');
         try {
-            const update = await assignContractOwner(project, owner);
+            const {confirmedAt: date,...update} = await assignContractOwner(project, owner);
+            if (date) setConfirmedAt(previous => ({...previous,[project.id]:date}));
             setProjects(rows => rows.map(row => row.id === project.id ? { ...row, ...update } : row));
             setOwnerConflicts(ids => ids.filter(id => id !== project.id));
             setNotice((repair ? 'Fichas conferidas · ' : 'Responsável atualizado · ') + label);
@@ -287,6 +291,7 @@ const Projects: React.FC = () => {
                     <p id="internal-scope" className="text-xs text-[var(--muted)]">Sem contrato, cobrança, portal ou quadro.</p>
                 </div>}
             </PageHeading>
+            {canCreate && <PortalRequests management />}
 
             <div className="space-y-3">
                 <div role="group" aria-label="Origem do projeto" className="flex gap-x-5 flex-wrap border-b dark:border-neutral-700">
@@ -480,10 +485,16 @@ const Projects: React.FC = () => {
                                                 <User className="w-4 h-4 text-slate-300" />
                                                 {project.staff_name || 'Sem responsável da equipe'}
                                             </div>
+                                            {canCreate && !archived && !ownersUnavailable && <p className="text-xs mt-1">
+                                                {confirmedAt[project.id] ? 'Última conferência · ' + new Date(confirmedAt[project.id]).toLocaleString('pt-BR')
+                                                    : 'Sem data de conferência registrada'}
+                                            </p>}
+                                            {canCreate && !archived && !project.staff_id &&
+                                                <p className="text-xs mt-1">Confirme quem coordena o contrato antes de atribuir. O contato do portal é independente.</p>}
                                             {canCreate && project.staff_id && owners.length > 0 && !ownerIds.has(project.staff_id)
                                                 && <p className="mt-1 text-xs font-semibold">Perfil indisponível. Escolha um responsável ativo.</p>}
                                             {canCreate && ownerConflicts.includes(project.id)
-                                                && <p className="mt-1 text-xs font-semibold">Há fichas com responsável divergente.</p>}
+                                                && <p className="mt-1 text-xs font-semibold">Há fichas com responsável divergente. Valide o nome acima antes de usar Conferir fichas.</p>}
                                             {project.responsible_name && <p className="mt-1 text-xs">Contato · {project.responsible_name}</p>}
                                             {canCreate && !archived && <select aria-label={`Responsável interno do contrato ${project.id} · ${project.company_display_name}`}
                                                 className="mt-2 max-w-48 rounded border p-2 text-xs dark:bg-neutral-900"

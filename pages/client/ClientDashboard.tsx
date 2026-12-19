@@ -1,3 +1,4 @@
+import PortalRequests from "../../components/PortalRequests";
 import { AccessHelp, accessPanel, accessPrimary, accessSecondary } from '../../components/AccessHelp';
 import { DeliverySummary } from './components/DeliverySummary';
 import { loadPortal, serviceLabel, type ProjectSummary } from '../../modules/operacao/public';
@@ -93,6 +94,7 @@ const ClientDashboard: React.FC = () => {
                         {hasDocuments ? ' Você pode consultar seus documentos abaixo.'
                             : checking ? '' : ' Confira se entrou com o e-mail usado no contrato. Se estiver correto, peça à equipe C4 para verificar o vínculo.'}</p>}
                 {!isPreviewMode && <ClientContracts {...documents} />}
+                {!isPreviewMode && !incomplete && !documents.pending && !hasDocuments && <PortalRequests />}
                 {!isPreviewMode && !incomplete && !documents.pending && <AccessHelp portal={!hasDocuments && !documents.unavailable} />}
                 <div className="flex flex-wrap gap-3 border-t pt-4 dark:border-neutral-700">
                     {!incomplete && <button className={accessSecondary} onClick={retry}>Atualizar entregas</button>}

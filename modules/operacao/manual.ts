@@ -12,6 +12,7 @@ export interface ManualProject {
     version: number;
 }
 interface ProjectChoices {
+    owner_confirmations?: Record<number,string>;
     owner_conflicts?: number[];
     organizations: { id: string; name: string }[];
     owners: { id: string; name: string; email: string }[];

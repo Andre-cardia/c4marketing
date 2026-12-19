@@ -1,4 +1,4 @@
-import { canAccess, type ProtectedPath, type UserRole } from './navigation';
+import { routeRoles, canAccess, type ProtectedPath, type UserRole } from './navigation';
 import { parseFormPath } from '../modules/externalForms/public';
 
 // Reconstruir só destinos de leitura conhecidos. Nunca transportar credenciais,
@@ -7,6 +7,7 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const number = /^[1-9]\d{0,15}$/;
 const year = /^20\d{2}$/;
 const queues = {
+    '/commercial-dashboard': { year, compare:year },
     '/contracts': { pending: /^1$/, dates: /^1$/, from: /^finance$/, year, compare: year, month: /^20\d{2}-(?:0[1-9]|1[0-2])$/ },
     '/projects': { kanban: number, from: /^today$/, source: /^(contract|internal)$/, pending: /^(1|owner|portal|both|review)$/, archived: /^1$/ },
     '/meetings': { meeting: uuid, from: /^today$/ },
@@ -20,17 +21,29 @@ export function accessDestination(raw: string | null, role?: UserRole): string |
     if (form) return form.path;
     if (/^\/p\/[a-z0-9_-]+(?:\/contract)?$/i.test(raw) || /^\/contracts\/[1-9]\d{0,15}$/.test(raw)) return raw;
     const [path, query, extra] = raw.split('?');
-    if (extra !== undefined || !Object.hasOwn(queues, path)) return null;
-    const key = path as keyof typeof queues;
+    if (extra !== undefined || !path.startsWith('/')) return null;
+    const segments = path.split('/');
+    const key = (Object.keys(routeRoles) as ProtectedPath[]).find(route => {
+        const template = route.split('/');
+        return template.length === segments.length && template.every((part, i) => {
+            const value = segments[i];
+            if (part === ':stageId') return /^(planning|creatives|execution|optimization|finalization|[1-9][0-9]?)$/.test(value);
+            if (part === ':campaignId') return number.test(value) || uuid.test(value);
+            if (part === ':id' || part === ':acceptanceId') return number.test(value);
+            return part === value;
+        });
+    });
+    if (!key) return null;
     if (role && !canAccess(role, key)) return null;
-    const rules: Record<string, RegExp> = queues[key];
+    const rules: Record<string, RegExp> = key.startsWith('/projects/:id/')
+        ? {delivery:uuid} : queues[key as keyof typeof queues] ?? {};
     const input = new URLSearchParams(query);
     const safe = new URLSearchParams();
     for (const [name, pattern] of Object.entries(rules)) {
         const values = input.getAll(name);
         if (values.length === 1 && pattern.test(values[0])) safe.set(name, values[0]);
     }
-    return safe.size ? key + '?' + safe.toString() : key;
+    return safe.size ? path + '?' + safe.toString() : path;
 }
 
 export function accessPath(path: '/' | '/recover-password', raw: string | null, forgot = false) {

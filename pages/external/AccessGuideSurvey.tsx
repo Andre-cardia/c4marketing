@@ -40,7 +40,7 @@ const SECTIONS = [
             { id: 'admin_url', label: 'URL de acesso ao painel admin:', type: 'text' },
             { id: 'admin_user', label: 'Usuário Admin:', type: 'text' },
             { id: 'admin_email', label: 'E-mail Admin:', type: 'text' },
-            { id: 'admin_password', label: 'Senha do administrador (caso autorizado):', type: 'text', placeholder: 'Deixe em branco se preferir enviar por outro meio' },
+            { id: 'admin_password', label: 'Senha do administrador (caso autorizado):', type: 'password', placeholder: 'Deixe em branco se preferir enviar por outro meio' },
             {
                 id: '2fa_enabled',
                 label: 'Autenticação de 2 fatores (2FA) ativada?',
@@ -65,7 +65,7 @@ const SECTIONS = [
             { id: 'hosting_url', label: 'URL / painel da hospedagem:', type: 'text' },
             { id: 'hosting_user', label: 'Usuário Hospedagem:', type: 'text' },
             { id: 'hosting_email', label: 'E-mail Hospedagem:', type: 'text' },
-            { id: 'hosting_password', label: 'Senha Hospedagem:', type: 'text' },
+            { id: 'hosting_password', label: 'Senha Hospedagem:', type: 'password' },
             {
                 id: 'ftp_available',
                 label: 'FTP / SFTP (acesso ao servidor):',
@@ -75,7 +75,7 @@ const SECTIONS = [
             { id: 'ftp_host', label: 'Host FTP:', type: 'text', condition: { questionId: 'ftp_available', value: 'Disponível' } },
             { id: 'ftp_port', label: 'Porta FTP:', type: 'text', condition: { questionId: 'ftp_available', value: 'Disponível' } },
             { id: 'ftp_user', label: 'Usuário FTP:', type: 'text', condition: { questionId: 'ftp_available', value: 'Disponível' } },
-            { id: 'ftp_pass', label: 'Senha FTP:', type: 'text', condition: { questionId: 'ftp_available', value: 'Disponível' } },
+            { id: 'ftp_pass', label: 'Senha FTP:', type: 'password', condition: { questionId: 'ftp_available', value: 'Disponível' } },
             {
                 id: 'email_panel',
                 label: 'Painel de e-mail vinculado ao domínio?',
@@ -84,7 +84,7 @@ const SECTIONS = [
             },
             { id: 'email_link', label: 'Link de acesso e-mail:', type: 'text', condition: { questionId: 'email_panel', value: 'Sim' } },
             { id: 'email_user', label: 'Usuário e-mail:', type: 'text', condition: { questionId: 'email_panel', value: 'Sim' } },
-            { id: 'email_pass', label: 'Senha e-mail:', type: 'text', condition: { questionId: 'email_panel', value: 'Sim' } },
+            { id: 'email_pass', label: 'Senha e-mail:', type: 'password', condition: { questionId: 'email_panel', value: 'Sim' } },
         ]
     },
     {
@@ -100,7 +100,7 @@ const SECTIONS = [
             },
             { id: 'registrar_other', label: 'Qual outro registrador?', type: 'text', condition: { questionId: 'registrar', value: 'Outro' } },
             { id: 'registrar_user', label: 'Login do registrador (E-mail/ID):', type: 'text' },
-            { id: 'registrar_pass', label: 'Senha do registrador:', type: 'text' },
+            { id: 'registrar_pass', label: 'Senha do registrador:', type: 'password' },
             { id: 'dns_config', label: 'DNS configurado (servidor de nomes):', type: 'text' }
         ]
     },
@@ -138,5 +138,5 @@ export function visibleGuideAnswers(answers: Answers) {
 }
 
 export default function AccessGuideSurvey(props: EditorProps) {
-    return <Questionnaire {...props} sections={SECTIONS} submitLabel="Enviar guia" />;
+    return <Questionnaire intro="Prefira convidar a equipe C4 com acesso individual ou use um gerenciador de senhas. Os campos de senha são opcionais." {...props} sections={SECTIONS} submitLabel="Enviar guia" />;
 }

@@ -1,8 +1,10 @@
+import { DeliverySelection } from './components/projects/DeliverySelection';
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Link, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { ProtectedPath } from './lib/navigation';
 import ProtectedRoute from './components/ProtectedRoute';
-import { UserRoleProvider } from './lib/UserRoleContext';
+import {homeFor} from './lib/navigation';
+import { useUserRole, UserRoleProvider } from './lib/UserRoleContext';
 import { ThemeProvider } from './lib/ThemeContext';
 import ResetPasswordHandler from './components/ResetPasswordHandler';
 
@@ -68,6 +70,17 @@ const protectedPages = {
   '/client': <ClientDashboard />,
 } satisfies Record<ProtectedPath, React.ReactElement>;
 
+function NotFound() {
+    const { userRole } = useUserRole();
+    return <main className="min-h-screen grid place-items-center bg-neutral-50 text-slate-900 dark:bg-neutral-950 dark:text-white p-6">
+        <section className="space-y-5 max-w-md">
+            <h1 className="text-3xl font-bold">Página não encontrada</h1>
+            <p>O endereço pode ter mudado. Confira o link ou volte ao início para continuar.</p>
+            <Link className="c4-primary" to={userRole ? homeFor(userRole) : '/'} replace>Voltar ao início</Link>
+        </section>
+    </main>;
+}
+
 function InternalAssistant() {
   const { pathname } = useLocation();
   if (['/', '/recover-password', '/update-password'].includes(pathname)) return null;
@@ -107,9 +120,12 @@ const App: React.FC = () => {
                 <Route path="/agenda" element={<Navigate to="/meetings" replace />} />
                 {(Object.keys(protectedPages) as ProtectedPath[]).map(path => (
                   <Route key={path} path={path} element={
-                    <ProtectedRoute path={path}>{protectedPages[path]}</ProtectedRoute>
+                    <ProtectedRoute path={path}>{path.startsWith('/projects/:id/')
+                      ? <DeliverySelection key={path}>{protectedPages[path]}</DeliverySelection>
+                      : protectedPages[path]}</ProtectedRoute>
                   } />
                 ))}
+                <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
 

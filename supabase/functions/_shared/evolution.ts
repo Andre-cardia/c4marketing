@@ -200,17 +200,60 @@ export function mapConnectionStatus(state: string | null | undefined): 'disconne
   return 'error';
 }
 
-export function mapMessageStatus(value: string | null | undefined): 'received' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed' {
-  const normalized = (value || '').toLowerCase();
+// Reconhecer somente estados explícitos. Por exemplo, UNREAD e
+// DELIVERY_FAILED não constituem confirmação de leitura ou entrega.
+export function mapMessageStatus(value: unknown): 'received' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed' {
+  switch (coerceString(value)?.toUpperCase()) {
+    case 'PENDING': case 'QUEUE': case 'QUEUED': return 'queued';
+    case 'READ': case 'READ_ACK': return 'read';
+    case 'DELIVERY_ACK': case 'DELIVERED': return 'delivered';
+    case 'SERVER_ACK': case 'SENT': return 'sent';
+    case 'ERROR': case 'FAILED': case 'DELIVERY_FAILED': return 'failed';
+    default: return 'received';
+  }
+}
 
-  if (!normalized) return 'received';
-  if (normalized.includes('pending') || normalized.includes('queue')) return 'queued';
-  if (normalized.includes('read')) return 'read';
-  if (normalized.includes('delivery') || normalized.includes('delivered')) return 'delivered';
-  if (normalized.includes('server_ack') || normalized.includes('sent')) return 'sent';
-  if (normalized.includes('error') || normalized.includes('failed')) return 'failed';
+// O retorno imediato de sendText é uma aceitação. Somente o evento
+// correlacionado abaixo pode confirmar entrega ou leitura.
+export function outboundInitialStatus(value: unknown) {
+  const status = mapMessageStatus(value);
+  if (status === 'failed' || status === 'sent') return status;
+  return 'queued';
+}
 
-  return 'received';
+function uniqueString(...values: unknown[]) {
+  const all = values.filter(v => v != null).map(coerceString);
+  return all.length && all.every(v => v === all[0]) ? all[0] : null;
+}
+
+export function receiptInstance(payload: Record<string, any>, url: URL) {
+  return uniqueString(
+    ...url.searchParams.getAll('instance'),
+    typeof payload.instance === 'object' ? payload.instance?.instanceName : payload.instance,
+    payload.instanceName, payload.instance_name, payload.data?.instanceName,
+    payload.data?.instance?.instanceName,
+  );
+}
+
+// Não usar sender ou id do objeto para adivinhar instância, JID ou ID de mensagem.
+export function chatReceipt(raw: Record<string, any>, instanceName: string) {
+  if (!raw || typeof raw !== 'object') return null;
+  const key = raw.key;
+  const name = uniqueString(instanceName, raw.instanceName, raw.instance_name,
+    typeof raw.instance === 'object' ? raw.instance?.instanceName : raw.instance);
+  const externalId = uniqueString(key?.id, raw.keyId, raw.messageId);
+  const jid = uniqueString(key?.remoteJid, raw.remoteJid, raw.chatId, raw.recipientJid);
+  const fromMe = key?.fromMe ?? raw.fromMe;
+  if (!name || !externalId || !jid || fromMe !== true || raw.fromMe === false
+    || !/^\d+@(s\.whatsapp\.net|lid)$/i.test(jid)) return null;
+  const status = mapMessageStatus(uniqueString(raw.status, raw.messageStatus, raw.update?.status));
+  if (status === 'received' || status === 'queued') return null;
+  return { p_instance_name: name, p_recipient_jid: jid.toLowerCase(), p_external_id: externalId, p_status: status };
+}
+
+export function extractReceipts(payload: Record<string, any>, instanceName: string) {
+  return ensureArray(payload.data?.messages ?? payload.messages ?? payload.data)
+    .map(raw => chatReceipt(raw, instanceName)).filter(r => r !== null);
 }
 
 function ensureArray<T = any>(value: unknown): T[] {

@@ -122,6 +122,18 @@ const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | nul
     // Timeline State
     const [timelineSteps, setTimelineSteps] = useState<Record<string, TimelineStep[]>>({});
     const [expandedStep, setExpandedStep] = useState<string | null>(null); // Format: "campaignId-stepKey"
+    const {campaignId,stageId}=useParams();
+    const [stageMissing,setStageMissing]=useState(false);
+    useEffect(()=>{
+        if(!campaignId || loading || !stageId) return;
+        const key = /^\d+$/.test(stageId) ? Object.keys(STEP_CONFIG)[Number(stageId)-1] : stageId;
+        const step=timelineSteps[campaignId]?.find(s=>s.step_key===key);
+        setStageMissing(!step);
+        if(!step)return;
+        setExpandedStep(campaignId+'-'+step.step_key);
+        const frame=requestAnimationFrame(()=>document.getElementById('step-'+step.id)?.scrollIntoView({block:'center'}));
+        return ()=>cancelAnimationFrame(frame);
+    },[campaignId,stageId,loading,timelineSteps]);
     const [appUsers, setAppUsers] = useState<AppUser[]>([]);
     const [showTaskModal, setShowTaskModal] = useState(false);
     const [taskContext, setTaskContext] = useState<{ campaignName: string, stepLabel: string, deliveryId:string, campaignId:string, stepId:string } | null>(null);
@@ -338,6 +350,7 @@ const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | nul
                     <Plus size={17} />Nova campanha
                 </button>
             </PageHeading>
+            {stageMissing && <p role="status">Etapa não encontrada nesta entrega. Confira as campanhas abaixo ou volte aos projetos.</p>}
             {ownersUnavailable && <p role="alert">Responsáveis indisponíveis.{' '}
                 <button className="underline" onClick={loadProjectData}>Recarregar equipe</button></p>}
             {writeError && <p role="alert">{writeError}{' '}<button className="underline" onClick={loadProjectData}>Consultar versão atual</button></p>}
@@ -590,7 +603,7 @@ const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | nul
 
                                                         return (
                                                             <div
-                                                                key={step.id}
+                                                                key={step.id} id={'step-'+step.id}
                                                                 className={`rounded-xl transition-all duration-300 overflow-hidden border
                                                                 ${isActive
                                                                         ? 'border-brand-coral/30 bg-slate-50 dark:bg-neutral-800'
@@ -600,6 +613,8 @@ const ServiceWorkspace = ({ id, delivery }: { id: string; delivery: string | nul
                                                             >
                                                                 {/* Step Header */}
                                                                 <div
+                                                                    role="button" tabIndex={0} aria-expanded={isExpanded}
+                                                                    onKeyDown={e=>{if(e.target===e.currentTarget && (e.key==='Enter'||e.key===' ')){e.preventDefault();e.currentTarget.click()}}}
                                                                     onClick={() => setExpandedStep(isExpanded ? null : `${campaign.id}-${step.step_key}`)}
                                                                     className="p-4 sm:px-6 sm:py-5 flex flex-wrap gap-2 items-center justify-between cursor-pointer select-none group"
                                                                 >

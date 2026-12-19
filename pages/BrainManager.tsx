@@ -65,7 +65,7 @@ export default function BrainManager() {
                         {isSessionsLoading ? (
                             <div className="px-4 py-3 text-[10px] text-slate-400 dark:text-neutral-500 uppercase font-black tracking-widest animate-pulse">Sincronizando sessões...</div>
                         ) : sessions.length === 0 ? (
-                            <div className="px-4 py-8 text-center opacity-30">
+                            <div className="px-4 py-8 text-center">
                                 <MessageSquare size={32} className="mx-auto mb-2 text-slate-300 dark:text-neutral-700" />
                                 <p className="text-[10px] uppercase font-black tracking-widest text-slate-400 dark:text-neutral-700">Sem conversas</p>
                             </div>
@@ -90,7 +90,7 @@ export default function BrainManager() {
                                         disabled={busy(session.id)}
                                         className={`shrink-0 p-1 rounded transition-colors disabled:opacity-40 ${confirmDeleteId === session.id
                                             ? 'text-rose-500 bg-rose-500/15 hover:bg-rose-500/25'
-                                            : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100'
+                                            : 'text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
                                             }`}
                                         title={confirmDeleteId === session.id ? 'Clique para confirmar exclusão' : 'Excluir conversa'}
                                     >
@@ -140,7 +140,7 @@ export default function BrainManager() {
 
                         <div className="flex items-center gap-2">
                             <button
-                                onClick={() => fileInputRef.current?.click()}
+                                aria-label="Upload de contexto" onClick={() => fileInputRef.current?.click()}
                                 disabled={isUploading}
                                 className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-700 text-slate-600 dark:text-neutral-300 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all border border-slate-200 dark:border-neutral-700 disabled:opacity-50 shadow-sm"
                             >
@@ -223,7 +223,7 @@ export default function BrainManager() {
                                 <div className="absolute inset-0 rounded-c4 border border-brand-coral/0 group-focus-within:border-brand-coral/20 pointer-events-none transition-all"></div>
                             </div>
                             <button
-                                type="submit"
+                                type="submit" aria-label="Enviar mensagem"
                                 disabled={disabled || !input.trim()}
                                 className="bg-brand-coral hover:bg-brand-coral/90 disabled:opacity-50 text-white px-5 rounded-c4 transition-all shadow-lg shadow-brand-coral/20 flex items-center justify-center shrink-0"
                             >

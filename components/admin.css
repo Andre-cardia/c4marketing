@@ -99,6 +99,7 @@
 .c4-menu button[aria-current] svg { color: #ff555d; }
 .c4-menu .c4-profile { min-height: 58px; padding-inline: 9px; gap: 10px; }
 .c4-profile :is(b,img) { flex: none; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.c4-profile b::before { content: attr(data-initials); }
 .c4-profile b { display: grid; place-items: center; background: #34353c; color: white; font-size: 12px; }
 .c4-profile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; font-size: 14px; }
 .c4-profile small { margin-top: 2px; display: block; color: #b4b5bf; font-size: 12px; }
@@ -341,3 +342,9 @@
     .c4-delivery-card fieldset { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .c4-delivery-card label:last-child { grid-column: 1/-1; }
 }
+
+/* Texto auxiliar em superfícies claras e escuras do painel. */
+html:not(.dark) .c4-workspace :is(.text-neutral-400,.text-slate-400,.text-gray-400,.text-slate-500,.text-neutral-500):not(svg):not(:hover) {color:#475569}
+.dark .c4-workspace :is(.text-neutral-400,.text-slate-400,.text-gray-400,.text-slate-500,.text-neutral-500,.dark\:text-neutral-700):not(svg):not(:hover) {color:#cbd5e1}
+.c4-workspace :is(a,button,summary,input,select,textarea,[tabindex]):focus-visible {outline:3px solid #2563eb;outline-offset:2px}
+.dark .c4-workspace :is(a,button,summary,input,select,textarea,[tabindex]):focus-visible {outline-color:#93c5fd}

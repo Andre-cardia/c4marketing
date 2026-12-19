@@ -166,7 +166,10 @@ export function useCRMChatThread(
   const leadMismatch = (leadId || null) !== conversation?.lead_id || (leadId || null) !== contact?.lead_id;
   const assigneeId = draft.context.assigneeId ?? conversation?.assigned_user_id ?? '';
   const status = draft.context.status ?? conversation?.status ?? 'open';
-  const canSend = enabled && connected && !!history.loaded && !!id && !!instanceId && !!contactId && !!draft.text.trim()
+  const pendingDuplicate = !!draft.text.trim() && history.messages.some(row =>
+    row.direction === 'outbound' && row.status === 'queued' && !!row.external_message_id
+    && row.body?.trim() === draft.text.trim());
+  const canSend = !pendingDuplicate && enabled && connected && !!history.loaded && !!id && !!instanceId && !!contactId && !!draft.text.trim()
     && !!instanceName && !!recipientNumber && !!contact?.whatsapp_jid && !leadMismatch && !draft.contextError
     && !history.pending && !history.failure && !draft.sending && (!draft.sendError || draft.sendError.reviewed) && !draft.saving;
 
@@ -207,7 +210,7 @@ export function useCRMChatThread(
   };
 
   return {
-    key, history, draft, leadId, leadMismatch, cannotUnlink, assigneeId, status, canSend, send, updateDraft,
+    key, history, draft, leadId, leadMismatch, cannotUnlink, assigneeId, status, canSend, pendingDuplicate, send, updateDraft,
     isActive: () => active.current?.key === key,
     read: (mode: 'latest' | 'older' | 'retry') => active.current?.read(mode),
     editContext: (change: ContextEdits) => updateDraft(d => ({

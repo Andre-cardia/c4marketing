@@ -10,7 +10,7 @@ export function CommercialFields({ services, value, onChange }: {
     const patch = (change: Partial<CommercialConditions>) => onChange({ ...value, ...change });
     return <fieldset className="space-y-4 text-sm min-w-0">
         <legend className="font-bold text-base">Condições comerciais</legend>
-        <p className="text-slate-600">Visíveis na proposta. Não inclua contatos pessoais, senhas ou dados de acesso.</p>
+        <p className="text-slate-600 dark:text-slate-300">Visíveis na proposta. Não inclua contatos pessoais, senhas ou dados de acesso.</p>
         <label className="block">Validade da proposta (Brasília)
             <input type="date" required min={businessDate()} className={field} value={value.validUntil}
                 onChange={e => patch({validUntil:e.target.value})} />

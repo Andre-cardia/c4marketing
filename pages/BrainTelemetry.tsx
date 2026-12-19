@@ -713,7 +713,7 @@ const BrainTelemetry: React.FC = () => {
                                 key={p}
                                 onClick={() => setTaskDays(p)}
                                 className={`px-4 py-3 rounded-xl text-sm font-semibold transition-all ${taskDays === p
-                                    ? 'bg-blue-500 text-white shadow-md shadow-blue-500/20'
+                                    ? 'bg-blue-700 text-white shadow-md shadow-blue-500/20'
                                     : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:border-blue-400/50'
                                     }`}
                             >

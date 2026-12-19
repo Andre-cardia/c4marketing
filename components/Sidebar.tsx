@@ -95,10 +95,10 @@ export default function Sidebar() {
                     {darkMode ? <Sun /> : <Moon />}<span>{themeLabel}</span>
                 </button>
                 <button title="Sair" onClick={logout}><LogOut /><span>Sair</span></button>
-                <button className="c4-profile" aria-label="Minha Conta" title="Minha Conta"
+                <button className="c4-profile" title="Minha Conta"
                     aria-current={pathname === '/account' ? 'page' : undefined} onClick={() => go('/account')}>
-                    {avatarUrl ? <img src={avatarUrl} alt="" /> : <b>{initials}</b>}
-                    <span>{profile}<small>Minha conta</small></span>
+                    {avatarUrl ? <img src={avatarUrl} alt="" /> : <b aria-hidden="true" data-initials={initials} />}
+                    <span><span>{profile}</span><small>Minha conta</small></span>
                 </button>
             </div>
         </div>

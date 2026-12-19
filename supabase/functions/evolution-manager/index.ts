@@ -12,7 +12,7 @@ import {
   getEvolutionConfig,
   jsonResponse,
   mapConnectionStatus,
-  mapMessageStatus,
+  outboundInitialStatus,
   normalizePhoneDigits,
   normalizeRole,
   normalizeWhatsAppJid,
@@ -506,20 +506,22 @@ Deno.serve(async (req) => {
 
       const instance = conversation.instance;
       const contact = conversation.contact;
-
-      if (!instance || !contact) {
-        return jsonResponse({ error: 'Conversa sem instância ou contato válido.' }, 400);
-      }
-
       const number = normalizePhoneDigits(
-        body.number
-        || contact.phone_number_normalized
-        || contact.phone_number
-        || contact.whatsapp_jid
+        contact?.phone_number_normalized || contact?.phone_number || contact?.whatsapp_jid
       );
 
-      if (!number) {
-        return jsonResponse({ error: 'Não foi possível identificar o número do contato.' }, 400);
+      // O cliente descreve o que o operador viu. Só o cadastro atual determina o envio.
+      if (!instance || !contact || !number || body.number !== undefined
+        || conversation.id !== body.conversationId || instance.status !== 'connected'
+        || conversation.instance_id !== body.instanceId || instance.id !== body.instanceId
+        || instance.evolution_instance_name !== body.instanceName
+        || (instance.connected_number ?? null) !== body.senderNumber
+        || conversation.contact_id !== body.contactId || contact.id !== body.contactId
+        || contact.whatsapp_jid !== body.recipientJid || number !== body.recipientNumber
+        || body.leadId === undefined || conversation.lead_id !== body.leadId || contact.lead_id !== body.leadId) {
+        return jsonResponse({
+          error: 'O destino ou o vínculo mudou. Nenhuma mensagem foi enviada. Atualize a conversa e tente novamente.',
+        }, 409);
       }
 
       const provider = await evolutionRequest(getEvolutionConfig(), `/message/sendText/${instance.evolution_instance_name}`, {
@@ -535,16 +537,17 @@ Deno.serve(async (req) => {
         conversation_id: conversation.id,
         instance_id: instance.id,
         contact_id: contact.id,
-        lead_id: body.leadId || conversation.lead_id || contact.lead_id || null,
+        lead_id: conversation.lead_id,
         external_message_id: externalMessageId,
         direction: 'outbound',
         message_type: 'text',
-        status: mapMessageStatus(provider?.status || provider?.messageStatus || 'queued'),
+        status: outboundInitialStatus(provider?.status || provider?.messageStatus || 'queued'),
         sender_jid: instance.connected_jid || null,
-        recipient_jid: normalizeWhatsAppJid(number),
+        recipient_jid: normalizeWhatsAppJid(contact.whatsapp_jid),
         body: text,
         metadata: {
           source: 'evolution-manager',
+          dialed_jid: normalizeWhatsAppJid(number),
           provider,
         },
         sent_at: parsePossibleTimestamp(provider?.messageTimestamp || provider?.message?.messageTimestamp || Date.now()),
@@ -556,12 +559,23 @@ Deno.serve(async (req) => {
       if (externalMessageId) {
         const { data, error } = await supabaseAdmin
           .from('crm_chat_messages')
-          .upsert(messagePayload, { onConflict: 'instance_id,external_message_id' })
+          .upsert(messagePayload, { onConflict: 'instance_id,external_message_id', ignoreDuplicates: true })
           .select('*')
-          .single();
+          .maybeSingle();
 
         if (error) throw error;
         messageRow = data;
+        // O webhook pode ter chegado primeiro. Não substituir uma confirmação
+        // mais recente, nem mover a mensagem para outra conversa.
+        if (!messageRow) {
+          const { data: existing, error: readError } = await supabaseAdmin
+            .from('crm_chat_messages').select('*')
+            .eq('instance_id', instance.id).eq('conversation_id', conversation.id)
+            .eq('contact_id', contact.id).eq('external_message_id', externalMessageId)
+            .eq('direction', 'outbound').eq('body', text).single();
+          if (readError) throw readError;
+          messageRow = existing;
+        }
       } else {
         const { data, error } = await supabaseAdmin
           .from('crm_chat_messages')
@@ -571,13 +585,6 @@ Deno.serve(async (req) => {
 
         if (error) throw error;
         messageRow = data;
-      }
-
-      if (body.leadId && conversation.lead_id !== body.leadId) {
-        await supabaseAdmin
-          .from('crm_chat_conversations')
-          .update({ lead_id: body.leadId, updated_at: new Date().toISOString() })
-          .eq('id', conversation.id);
       }
 
       return jsonResponse({

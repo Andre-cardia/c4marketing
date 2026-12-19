@@ -291,9 +291,9 @@ const Account: React.FC = () => {
                                             </div>
                                         )}
                                     </div>
-                                    <label className="absolute bottom-0 right-0 p-2 bg-white dark:bg-neutral-800 rounded-full shadow-lg cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors border border-neutral-200 dark:border-neutral-700">
+                                    <label className="focus-within:ring-2 absolute bottom-0 right-0 p-2 bg-white dark:bg-neutral-800 rounded-full shadow-lg cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors border border-neutral-200 dark:border-neutral-700">
                                         {uploading ? <Loader2 className="w-3 h-3 animate-spin text-brand-coral" /> : <Camera className="w-3 h-3 text-neutral-600 dark:text-neutral-300" />}
-                                        <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploading} />
+                                        <input type="file" aria-label="Alterar foto" accept="image/*" className="sr-only" onChange={handleAvatarUpload} disabled={uploading} />
                                     </label>
                                 </div>
                             </div>
@@ -307,8 +307,8 @@ const Account: React.FC = () => {
 
                             <div className="space-y-4">
                                 <div>
-                                    <label className="block text-sm font-medium mb-1.5">Nome Completo</label>
-                                    <input
+                                    <label className="block text-sm font-medium mb-1.5" htmlFor="profile-name">Nome Completo</label>
+                                    <input id="profile-name"
                                         type="text"
                                         value={fullName}
                                         onChange={(e) => setFullName(e.target.value)}
@@ -316,8 +316,8 @@ const Account: React.FC = () => {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium mb-1.5">E-mail</label>
-                                    <input
+                                    <label className="block text-sm font-medium mb-1.5" htmlFor="profile-email">E-mail</label>
+                                    <input id="profile-email"
                                         type="text"
                                         value={email || ''}
                                         disabled
@@ -325,8 +325,8 @@ const Account: React.FC = () => {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium mb-1.5">Função</label>
-                                    <input
+                                    <label className="block text-sm font-medium mb-1.5" htmlFor="profile-role">Função</label>
+                                    <input id="profile-role"
                                         type="text"
                                         value={getRoleLabel(userRole)}
                                         disabled
@@ -360,7 +360,7 @@ const Account: React.FC = () => {
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-2 focus:ring-brand-coral outline-none text-sm"
-                                    placeholder="Nova Senha"
+                                    aria-label="Nova Senha" autoComplete="new-password" placeholder="Nova Senha"
                                 />
                             </div>
                             <div className="flex gap-2">
@@ -369,11 +369,11 @@ const Account: React.FC = () => {
                                     value={confirmPassword}
                                     onChange={(e) => setConfirmPassword(e.target.value)}
                                     className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-2 focus:ring-brand-coral outline-none text-sm"
-                                    placeholder="Confirmar Senha"
+                                    aria-label="Confirmar Senha" autoComplete="new-password" placeholder="Confirmar Senha"
                                 />
                                 <button
                                     type="button"
-                                    onClick={() => setShowPassword(!showPassword)}
+                                    aria-label={showPassword ? "Ocultar senhas" : "Mostrar senhas"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}
                                     className="p-2.5 text-neutral-400 hover:text-brand-coral border border-neutral-200 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-800 transition-colors"
                                 >
                                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}

@@ -1,3 +1,4 @@
+import { ProjectDialog } from '../components/projects/ProjectDialog';
 import PageHeading from '../components/PageHeading';
 import { addProfile, canManageRole, editMembership, listProfiles, type Profile as AppUser } from '../modules/identidade/public';
 import { postNotice } from '../modules/trabalho/public';
@@ -256,7 +257,7 @@ const Users: React.FC = () => {
 
             {/* Create User Modal */}
             {showModal && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                <ProjectDialog label="Novo usuário" close={() => { if (!creating) setShowModal(false); }} className="bg-transparent w-[calc(100%-2rem)] max-w-lg">
                     <div className="bg-white dark:bg-neutral-900 rounded-c4 p-5 sm:p-8 max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-2xl animate-in zoom-in duration-300 border border-slate-200 dark:border-neutral-800">
                         <div className="flex items-center gap-3 mb-6">
                             <div className="bg-brand-coral/10 p-3 rounded-c4 text-brand-coral">
@@ -276,7 +277,7 @@ const Users: React.FC = () => {
                                 <input
                                     type="text"
                                     required
-                                    value={newUser.name}
+                                    aria-label="Nome completo" value={newUser.name}
                                     onChange={e => setNewUser({ ...newUser, name: e.target.value })}
                                     className="w-full px-4 py-3 rounded-c4 border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
                                     placeholder="Ex: Ana Souza"
@@ -290,7 +291,7 @@ const Users: React.FC = () => {
                                     <input
                                         type="email"
                                         required
-                                        value={newUser.email}
+                                        aria-label="E-mail" value={newUser.email}
                                         onChange={e => setNewUser({ ...newUser, email: e.target.value })}
                                         className="w-full px-4 py-3 rounded-c4 border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
                                         placeholder="email@c4.com"
@@ -303,7 +304,7 @@ const Users: React.FC = () => {
                                     <input
                                         type="tel"
                                         required
-                                        value={newUser.phone}
+                                        aria-label="Telefone" value={newUser.phone}
                                         onChange={e => setNewUser({ ...newUser, phone: e.target.value })}
                                         className="w-full px-4 py-3 rounded-c4 border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
                                         placeholder="(11) 99999-9999"
@@ -318,7 +319,7 @@ const Users: React.FC = () => {
                                 <input
                                     type="password"
                                     required
-                                    value={newUser.password}
+                                    aria-label="Senha" value={newUser.password}
                                     onChange={e => setNewUser({ ...newUser, password: e.target.value })}
                                     className="w-full px-4 py-3 rounded-c4 border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
                                     placeholder="••••••••"
@@ -332,7 +333,7 @@ const Users: React.FC = () => {
                                     Nível de Acesso <span className="text-red-500">*</span>
                                 </label>
                                 <select
-                                    value={newUser.role}
+                                    aria-label="Nível de acesso" value={newUser.role}
                                     onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
                                     disabled={userRole !== 'gestor'}
                                     className="w-full px-4 py-3 border border-slate-300 dark:border-neutral-800 rounded-c4 bg-white dark:bg-neutral-900 text-slate-900 dark:text-white focus:border-brand-coral outline-none"
@@ -364,7 +365,7 @@ const Users: React.FC = () => {
                             </div>
                         </form>
                     </div>
-                </div>
+                </ProjectDialog>
             )}
 
             {/* Notice Creation Modal */}

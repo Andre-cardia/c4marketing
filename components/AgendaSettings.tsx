@@ -184,6 +184,10 @@ export default function AgendaSettings() {
                     </button>
                 </fieldset>
             </form>
+            {loaded && <p role="status" className="text-sm">
+                Google {saved?.google_email ? 'conectado' : 'desconectado'} · {saved?.enabled ? 'Agenda publicada' : 'Reservas públicas desativadas'}.
+                {!saved?.enabled && ' Para publicar, confira os horários, marque “Aceitar reservas pelo link público” e salve.'}
+            </p>}
             {saved?.enabled && (
                 <div className="flex flex-wrap gap-3 text-sm">
                     <a
