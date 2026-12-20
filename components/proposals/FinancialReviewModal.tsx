@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { ProjectDialog } from '../projects/ProjectDialog';
+import { businessDate } from '../../lib/commercialConditions';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { Calendar, Plus, Trash2, X } from 'lucide-react';
 
 export type FinancialReviewMode = 'no_non_recurring' | 'single_payment' | 'installments';
@@ -23,8 +25,8 @@ export interface FinancialReviewAcceptanceSummary {
     billingStartDate?: string | null;
     earliestBillingDate?: string;
     signedSchedule?: string[];
-    monthlyFee: number;
-    nonRecurringTotal: number;
+    monthlyFee: number | null;
+    nonRecurringTotal: number | null;
     financialReviewMode?: string | null;
     installments: FinancialReviewInstallment[];
 }
@@ -46,16 +48,21 @@ interface FinancialReviewModalProps {
 const formatCurrency = (value: number) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0);
 
+function acceptanceDay(value:string) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    return Number.isFinite(Date.parse(value)) ? businessDate(new Date(value)) : '';
+}
+const amountField = (value:number|null) => value == null ? '' : value.toFixed(2);
 const toAmountInputValue = (value: number) => {
     if (!Number.isFinite(value) || value <= 0) return '';
     return value.toFixed(2);
 };
 
-const buildDefaultSinglePayment = (acceptedAt: string, total: number): FinancialReviewInstallmentInput[] => [
+const buildDefaultSinglePayment = (total: number): FinancialReviewInstallmentInput[] => [
     {
-        label: 'Pagamento unico',
+        label: 'Pagamento único',
         amount: toAmountInputValue(total),
-        expected_date: acceptedAt ? acceptedAt.split('T')[0] : '',
+        expected_date: '',
     },
 ];
 
@@ -84,19 +91,21 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     onClose,
     onSave,
 }) => {
+    const [dirty, setDirty] = useState(false);
     const [mode, setMode] = useState<FinancialReviewMode>('no_non_recurring');
     const [installments, setInstallments] = useState<FinancialReviewInstallmentInput[]>([]);
     const [billingStartDate, setBillingStartDate] = useState('');
     const [monthlyFeeInput, setMonthlyFeeInput] = useState('');
     const [nonRecurringTotalInput, setNonRecurringTotalInput] = useState('');
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!isOpen || !acceptance) return;
 
-        setMonthlyFeeInput(toAmountInputValue(acceptance.monthlyFee));
-        setNonRecurringTotalInput(toAmountInputValue(acceptance.nonRecurringTotal));
+        setDirty(false);
+        setMonthlyFeeInput(amountField(acceptance.monthlyFee));
+        setNonRecurringTotalInput(amountField(acceptance.nonRecurringTotal));
 
-        const hasNonRecurring = acceptance.nonRecurringTotal > 0.01;
+        const hasNonRecurring = (acceptance.nonRecurringTotal ?? 0) > 0.01;
         const nextMode = hasNonRecurring
             ? ((acceptance.financialReviewMode as FinancialReviewMode | null) || 'single_payment')
             : 'no_non_recurring';
@@ -115,12 +124,12 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
         setInstallments(
             nextMode === 'single_payment'
-                ? buildDefaultSinglePayment(acceptance.acceptedAt, acceptance.nonRecurringTotal)
-                : buildDefaultSplitInstallments(acceptance.nonRecurringTotal)
+                ? buildDefaultSinglePayment(acceptance.nonRecurringTotal ?? 0)
+                : buildDefaultSplitInstallments(acceptance.nonRecurringTotal ?? 0)
         );
     }, [acceptance, isOpen]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!isOpen || !acceptance) return;
         setBillingStartDate(acceptance.billingStartDate || '');
     }, [acceptance, isOpen]);
@@ -128,22 +137,22 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     const reviewedMonthlyFee = useMemo(() => Number(monthlyFeeInput) || 0, [monthlyFeeInput]);
     const reviewedNonRecurringTotal = useMemo(() => Number(nonRecurringTotalInput) || 0, [nonRecurringTotalInput]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (mode !== 'no_non_recurring' && reviewedNonRecurringTotal <= 0.01) {
             setMode('no_non_recurring');
             setInstallments([]);
         }
     }, [mode, reviewedNonRecurringTotal]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!acceptance || mode !== 'single_payment') return;
 
         setInstallments((current) => {
             const currentInstallment = current[0];
             return [{
-                label: currentInstallment?.label || 'Pagamento unico',
+                label: currentInstallment?.label || 'Pagamento único',
                 amount: toAmountInputValue(reviewedNonRecurringTotal),
-                expected_date: currentInstallment?.expected_date || (acceptance.acceptedAt ? acceptance.acceptedAt.split('T')[0] : ''),
+                expected_date: currentInstallment?.expected_date || '',
             }];
         });
     }, [acceptance, mode, reviewedNonRecurringTotal]);
@@ -157,14 +166,21 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     const validationMessage = useMemo(() => {
         if (!acceptance) return 'Nenhum aceite selecionado.';
 
+        if (!monthlyFeeInput.trim() || !nonRecurringTotalInput.trim())
+            return 'Informe os dois valores. Digite 0 apenas se não houver cobrança desse tipo.';
+        if ([monthlyFeeInput, nonRecurringTotalInput].some(v => !/^\d+(?:\.\d{1,2})?$/.test(v) || !Number.isFinite(Number(v))))
+            return 'Confira os valores. Use até duas casas decimais.';
+        if (reviewedNonRecurringTotal === 0.01) return 'A cobrança pontual deve ser zero ou superar um centavo.';
+        if (mode === 'no_non_recurring' && reviewedNonRecurringTotal > 0)
+            return 'Escolha a forma de pagamento do valor pontual ou informe zero para removê-lo.';
         const hasNonRecurring = reviewedNonRecurringTotal > 0.01;
-        const hasRecurringMonthly = reviewedMonthlyFee > 0.01;
+        const hasRecurringMonthly = reviewedMonthlyFee > 0;
 
         if (hasRecurringMonthly && acceptance.earliestBillingDate && billingStartDate < acceptance.earliestBillingDate) {
             return 'Confirme por escrito o calendário com o cliente. O início não pode ser anterior à última assinatura.';
         }
         if (hasRecurringMonthly && !billingStartDate) {
-            return 'Informe a data de inicio da cobranca recorrente.';
+            return 'Informe a data de início da cobrança recorrente.';
         }
 
         if (mode === 'no_non_recurring') {
@@ -176,7 +192,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         }
 
         if (mode === 'single_payment' && installments.length !== 1) {
-            return 'Pagamento unico exige exatamente 1 parcela.';
+            return 'Pagamento único exige exatamente 1 parcela.';
         }
 
         if (mode === 'installments' && installments.length < 2) {
@@ -196,7 +212,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         }
 
         return null;
-    }, [acceptance, allocatedTotal, billingStartDate, installments, mode, reviewedMonthlyFee, reviewedNonRecurringTotal]);
+    }, [acceptance, monthlyFeeInput, nonRecurringTotalInput, allocatedTotal, billingStartDate, installments, mode, reviewedMonthlyFee, reviewedNonRecurringTotal]);
 
     const canSave = !validationMessage && !isSaving;
     const disableRecurringModes = reviewedNonRecurringTotal <= 0.01;
@@ -204,6 +220,9 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
     if (!isOpen || !acceptance) return null;
 
+    function close() {
+        if (!isSaving && (!dirty || window.confirm('Descartar as alterações da revisão financeira?'))) onClose();
+    }
     const applyMode = (nextMode: FinancialReviewMode) => {
         setMode(nextMode);
 
@@ -213,7 +232,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         }
 
         if (nextMode === 'single_payment') {
-            setInstallments(buildDefaultSinglePayment(acceptance.acceptedAt, reviewedNonRecurringTotal));
+            setInstallments(buildDefaultSinglePayment(reviewedNonRecurringTotal));
             return;
         }
 
@@ -242,7 +261,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
             {
                 label: firstInstallment?.label || 'Parcela 1',
                 amount: toAmountInputValue(firstAmount),
-                expected_date: firstInstallment?.expected_date || (acceptance.acceptedAt ? acceptance.acceptedAt.split('T')[0] : ''),
+                expected_date: firstInstallment?.expected_date || '',
             },
             {
                 label: 'Parcela 2',
@@ -259,46 +278,53 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
         if (!canSave) return;
+        const removed = [
+            acceptance.monthlyFee !== 0 && reviewedMonthlyFee === 0 ? 'mensalidade' : '',
+            acceptance.nonRecurringTotal !== 0 && reviewedNonRecurringTotal === 0 ? 'valor pontual' : '',
+        ].filter(Boolean);
+        if (removed.length && !window.confirm('Confirmar zero para ' + removed.join(' e ') + '? Confira o contrato antes de salvar.')) return;
         await onSave(mode, installments, billingStartDate, reviewedMonthlyFee, reviewedNonRecurringTotal);
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="financial-review-title" className="w-full max-w-4xl max-h-full overflow-y-auto overscroll-contain bg-white dark:bg-neutral-900 rounded-c4 shadow-2xl border border-neutral-200 dark:border-neutral-800">
+        <ProjectDialog label="Revisão financeira" close={close}
+            className="w-[calc(100%-2rem)] max-w-4xl max-h-[92dvh] overflow-y-auto overscroll-contain bg-white dark:bg-neutral-900">
                 <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950">
                     <div>
                         <h2 id="financial-review-title" className="text-xl font-bold text-neutral-900 dark:text-white">Revisão financeira</h2>
-                        <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                        <p className="text-sm text-neutral-600 dark:text-neutral-300">
                             Ajuste os valores, o início da recorrência e o cronograma de cobrança.
                         </p>
                     </div>
                     <button
                         type="button"
                         aria-label="Fechar revisão financeira"
-                        disabled={isSaving} onClick={onClose}
-                        className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
+                        data-cancel disabled={isSaving} onClick={close}
+                        className="text-neutral-600 dark:text-neutral-300 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
                     >
                         <X size={22} />
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit}>
+                <form onSubmit={handleSubmit} onChange={()=>setDirty(true)} onClick={e=>{
+                    if ((e.target as HTMLElement).closest('button[type="button"]:not([data-cancel])')) setDirty(true);
+                }}>
                     <fieldset disabled={isSaving} className="p-6 space-y-6 min-w-0">
                     <div className="grid gap-4 md:grid-cols-3">
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Empresa</span>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Empresa</span>
                             <p className="mt-2 text-base font-bold text-neutral-900 dark:text-white">{acceptance.companyDisplayName}</p>
                         </div>
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Recorrente mensal</span>
-                            <p className="mt-2 text-base font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(reviewedMonthlyFee)}</p>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Recorrente mensal</span>
+                            <p className="mt-2 text-base font-bold text-emerald-800 dark:text-emerald-400">{monthlyFeeInput ? formatCurrency(reviewedMonthlyFee) : 'A informar'}</p>
                         </div>
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Valor pontual detectado</span>
-                            <p className="mt-2 text-base font-bold text-blue-600 dark:text-blue-400">{formatCurrency(reviewedNonRecurringTotal)}</p>
-                            <div className="mt-2 flex items-center gap-1 text-[11px] text-neutral-400">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Valor pontual</span>
+                            <p className="mt-2 text-base font-bold text-blue-800 dark:text-blue-400">{nonRecurringTotalInput ? formatCurrency(reviewedNonRecurringTotal) : 'A informar'}</p>
+                            <div className="mt-2 flex items-center gap-1 text-[11px] text-neutral-600 dark:text-neutral-300">
                                 <Calendar size={12} />
-                                <span>Aceite em {new Date(acceptance.acceptedAt).toLocaleDateString('pt-BR')}</span>
+                                <span>Aceite em {acceptanceDay(acceptance.acceptedAt).split('-').reverse().join('/') || 'data a conferir'}</span>
                             </div>
                         </div>
                     </div>
@@ -306,14 +332,14 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     <div className="grid gap-4 md:grid-cols-2">
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <p className="text-sm font-bold text-neutral-900 dark:text-white">Mensalidade recorrente</p>
-                            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
                                 Ajuste o valor mensal que deve entrar no MRR.
                             </p>
                             <input
                                 type="number"
                                 min="0"
                                 step="0.01"
-                                value={monthlyFeeInput}
+                                required aria-label="Mensalidade recorrente" value={monthlyFeeInput}
                                 onChange={(event) => setMonthlyFeeInput(event.target.value)}
                                 placeholder="0,00"
                                 className="mt-3 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
@@ -321,14 +347,14 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         </div>
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <p className="text-sm font-bold text-neutral-900 dark:text-white">Valor pontual total</p>
-                            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                                Informe o total que deve ser cobrado fora da recorrencia.
+                            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
+                                Informe o total avulso. Confira o vencimento no acordo antes de preencher a data.
                             </p>
                             <input
                                 type="number"
                                 min="0"
                                 step="0.01"
-                                value={nonRecurringTotalInput}
+                                required aria-label="Valor pontual total" value={nonRecurringTotalInput}
                                 onChange={(event) => setNonRecurringTotalInput(event.target.value)}
                                 placeholder="0,00"
                                 className="mt-3 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
@@ -343,12 +369,12 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         {acceptance.signedSchedule.map(line=><p key={line}>{line}</p>)}
                         <p className="mt-2">A revisão financeira não altera o documento assinado.</p>
                     </div>}
-                    {reviewedMonthlyFee > 0.01 && (
+                    {reviewedMonthlyFee > 0 && (
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
                             <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                                 <div>
                                     <p className="text-sm font-bold text-neutral-900 dark:text-white">Início da cobrança recorrente</p>
-                                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                                    <p className="text-xs text-neutral-600 dark:text-neutral-300">
                                         Confira a primeira cobrança no documento assinado ou no acordo registrado. A data de aceite pode ser diferente.
                                     </p>
                                 </div>
@@ -375,7 +401,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                 }`}
                         >
                             <span className="block text-sm font-bold text-neutral-900 dark:text-white">Somente mensalidade recorrente</span>
-                            <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
+                            <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-300">
                                 Use quando nao houver valor pontual ou quando o setup detectado estiver incorreto.
                             </span>
                         </button>
@@ -390,7 +416,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                 }`}
                         >
                             <span className="block text-sm font-bold text-neutral-900 dark:text-white">Valor pontual em 1 parcela</span>
-                            <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
+                            <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-300">
                                 Lance o valor pontual inteiro em uma data definida pelo gestor.
                             </span>
                         </button>
@@ -405,21 +431,21 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                 }`}
                         >
                             <span className="block text-sm font-bold text-neutral-900 dark:text-white">Valor pontual parcelado</span>
-                            <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
+                            <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-300">
                                 Cadastre valor e data exata de cada recebimento.
                             </span>
                         </button>
                     </div>
 
                     {disableRecurringModes && (
-                        <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-3 text-xs text-neutral-500 dark:text-neutral-400">
+                        <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-3 text-xs text-neutral-600 dark:text-neutral-300">
                             Informe um valor pontual maior que zero para liberar pagamento unico ou parcelado.
                         </div>
                     )}
 
                     {mode === 'no_non_recurring' && hasDetectedNonRecurring && (
                         <div className="rounded-c4 border border-amber-300/40 bg-amber-50/70 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
-                            Ao salvar, esse contrato sera tratado como somente recorrente. O valor pontual detectado acima sera ignorado na projecao.
+                            Para manter o valor pontual, selecione pagamento único ou parcelado.
                         </div>
                     )}
 
@@ -428,9 +454,9 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                             <div className="flex items-center justify-between px-4 py-3 bg-neutral-50 dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800">
                                 <div>
                                     <p className="text-sm font-bold text-neutral-900 dark:text-white">
-                                        {mode === 'single_payment' ? 'Recebimento unico' : 'Cronograma de recebimento'}
+                                        {mode === 'single_payment' ? 'Recebimento único' : 'Cronograma de recebimento'}
                                     </p>
-                                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                                    <p className="text-xs text-neutral-600 dark:text-neutral-300">
                                         O total do valor pontual precisa fechar em {formatCurrency(reviewedNonRecurringTotal)}.
                                     </p>
                                 </div>
@@ -451,23 +477,23 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                     <div key={`${mode}-${index}`} className="grid gap-3 md:grid-cols-[1.4fr_0.9fr_0.9fr_auto]">
                                         <input
                                             type="text"
-                                            value={installment.label}
+                                            aria-label={`Descrição da parcela ${index+1}`} value={installment.label}
                                             onChange={(event) => updateInstallment(index, 'label', event.target.value)}
-                                            placeholder={mode === 'single_payment' ? 'Recebimento unico' : `Parcela ${index + 1}`}
+                                            placeholder={mode === 'single_payment' ? 'Recebimento único' : `Parcela ${index + 1}`}
                                             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                         />
                                         <input
                                             type="number"
                                             min="0"
                                             step="0.01"
-                                            value={installment.amount}
+                                            aria-label={`Valor da parcela ${index+1}`} value={installment.amount}
                                             onChange={(event) => updateInstallment(index, 'amount', event.target.value)}
                                             placeholder="0,00"
                                             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                         />
                                         <input
                                             type="date"
-                                            value={installment.expected_date}
+                                            aria-label={`Vencimento da parcela ${index+1}`} value={installment.expected_date}
                                             onChange={(event) => updateInstallment(index, 'expected_date', event.target.value)}
                                             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm text-neutral-900 dark:text-white outline-none focus:border-brand-coral transition-colors"
                                         />
@@ -475,7 +501,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                             <button
                                                 type="button"
                                                 onClick={() => removeInstallment(index)}
-                                                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-700 text-neutral-400 hover:text-red-500 hover:border-red-300 transition-colors"
+                                                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:text-red-800 dark:text-red-300 hover:border-red-300 transition-colors"
                                                 title="Remover parcela"
                                             >
                                                 <Trash2 size={16} />
@@ -514,10 +540,10 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                             <span className="font-bold text-neutral-900 dark:text-white">{formatCurrency(reviewedNonRecurringTotal)}</span>
                         </div>
                         {validationMessage ? (
-                            <p className="text-xs font-semibold text-red-500">{validationMessage}</p>
+                            <p className="text-xs font-semibold text-red-800 dark:text-red-300">{validationMessage}</p>
                         ) : (
-                            <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                                Validacao pronta. A mensalidade recorrente segue no MRR normalmente.
+                            <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                                Confira a mensalidade de {formatCurrency(reviewedMonthlyFee)} e o total pontual de {formatCurrency(reviewedNonRecurringTotal)} antes de salvar.
                             </p>
                         )}
                     </div>
@@ -525,7 +551,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     <div className="flex gap-3">
                         <button
                             type="button"
-                            disabled={isSaving} onClick={onClose}
+                            data-cancel disabled={isSaving} onClick={close}
                             className="flex-1 rounded-c4 bg-neutral-100 dark:bg-neutral-800 px-4 py-3 font-bold text-neutral-600 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
                         >
                             Cancelar
@@ -533,15 +559,14 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         <button
                             type="submit"
                             disabled={!canSave}
-                            className="flex-1 rounded-c4 bg-brand-coral px-4 py-3 font-bold text-white shadow-lg shadow-brand-coral/20 hover:bg-brand-coral/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="flex-1 rounded-c4 bg-[#b51e30] px-4 py-3 font-bold text-white shadow-lg shadow-brand-coral/20 hover:bg-[#951929] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                             {isSaving ? 'Salvando...' : 'Salvar revisão'}
                         </button>
                     </div>
                     </fieldset>
                 </form>
-            </div>
-        </div>
+        </ProjectDialog>
     );
 };
 

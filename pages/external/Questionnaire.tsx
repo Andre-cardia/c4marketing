@@ -17,22 +17,32 @@ const inputStyle = 'w-full p-4 rounded-xl border border-slate-300 focus:ring-2 f
 
 function SecretField({id,...props}: React.InputHTMLAttributes<HTMLInputElement>) {
     const [visible, setVisible] = useState(false);
-    return <>
+    return <div onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setVisible(false);
+    }}>
         <input {...props} id={id} type={visible ? 'text' : 'password'} autoComplete="new-password"
-            spellCheck={false} autoCapitalize="none" onBlur={()=>setVisible(false)} />
+            spellCheck={false} autoCapitalize="none" />
         <button type="button" className="min-h-11 font-semibold text-sm underline" aria-controls={id}
-            aria-pressed={visible} onClick={()=>setVisible(v=>!v)}>{visible?'Ocultar senha':'Mostrar senha'}</button>
-    </>;
+            onMouseDown={event=>event.preventDefault()} aria-pressed={visible} onClick={e=>{ e.currentTarget.focus(); setVisible(!visible); }}>{visible?'Ocultar senha':'Mostrar senha'}</button>
+    </div>;
 }
 
 export default function Questionnaire({ sections, submitLabel, intro, answers, change, locked, saving, submit, notice }: Props) {
     const [index, setIndex] = useState(0);
+    const title = React.useRef<HTMLHeadingElement>(null);
+    const moved = React.useRef(false);
+    React.useLayoutEffect(() => {
+        if (moved.current) {
+            title.current?.focus({preventScroll:true});
+            window.scrollTo(0,0);
+        }
+    }, [index]);
     const section = sections[index];
     const Icon = section.icon;
     const last = index === sections.length - 1;
     function move(offset: number) {
+        moved.current = true;
         setIndex(index + offset);
-        window.scrollTo(0, 0);
     }
 
     return <>
@@ -46,7 +56,7 @@ export default function Questionnaire({ sections, submitLabel, intro, answers, c
             <span className="text-sm font-bold text-slate-500 uppercase">Seção {index + 1} de {sections.length}</span>
         </div>
         <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-8">
-            <h1 className="flex items-center gap-4 text-2xl font-bold mb-8 pb-4 border-b border-slate-100">
+            <h1 ref={title} tabIndex={-1} aria-label={`Seção ${index+1} de ${sections.length}. ${section.title}`} className="flex items-center gap-4 text-2xl font-bold mb-8 pb-4 border-b border-slate-100">
                 {Icon && <Icon size={28} className="text-brand-coral" />} {section.title}
             </h1>
             <fieldset disabled={saving} className="space-y-8 min-w-0">
@@ -90,7 +100,7 @@ export default function Questionnaire({ sections, submitLabel, intro, answers, c
                     <ArrowLeft size={20} /> Voltar
                 </button>
                 {(!last || !locked) && <button onClick={last ? submit : () => move(1)} disabled={saving}
-                    className="flex items-center gap-2 px-5 py-3 bg-brand-coral text-white font-bold rounded-xl disabled:opacity-50">
+                    className="flex items-center gap-2 px-5 py-3 bg-[#b51e30] text-white font-bold rounded-xl disabled:opacity-50">
                     {last ? submitLabel : <>Próxima seção <ArrowRight size={20} /></>}
                 </button>}
             </div>

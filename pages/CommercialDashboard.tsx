@@ -579,13 +579,27 @@ const CommercialDashboard: React.FC = () => {
                     </div>
                     {context.notices.length > 0 && (
                         <div role="status" className="rounded-c4 border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-                            <span className="font-bold">Projeção parcial.</span> {context.notices.join(' ')}
+                            <span className="font-bold">Projeção parcial.</span> {context.notices.map(notice => {
+                                const links = context.cases?.filter(item => notice === item.warning || notice.endsWith(' — ' + item.warning));
+                                if (!links?.length) return <p key={notice}>{notice}</p>;
+                                return <details key={notice} className="my-2">
+                                    <summary className="cursor-pointer font-semibold">{notice} Ver por mês</summary>
+                                    <div className="flex flex-wrap gap-2 py-2">
+                                        {links.map(({ month, reason, ids }) => <Link key={month}
+                                            className="c4-secondary"
+                                            to={`/contracts?from=finance&${period(selectedYear, comparisonYear)}&month=${month}&issue=${reason}`}>
+                                            {month.slice(5)}/{month.slice(0, 4)} · {ids.length} {ids.length === 1 ? 'contrato' : 'contratos'}
+                                        </Link>)}
+                                    </div>
+                                </details>;
+                            })}
                             <div className="mt-3 flex flex-wrap gap-3 items-center">
                                 <Link className={userRole === 'comercial' ? 'c4-secondary' : 'c4-primary'}
                                     to={`/contracts?from=finance&${period(selectedYear, comparisonYear)}${context.hasPendingReviews ? '&pending=1' : ''}`}>
                                     {!context.hasPendingReviews ? 'Conferir contratos' :
-                                        userRole === 'comercial' ? 'Consultar pendências' : 'Revisar pendências'}
+                                        userRole === 'comercial' ? 'Consultar pendências de valores' : 'Revisar pendências de valores'}
                                 </Link>
+                                <Link className="c4-secondary" to={`/contracts?from=finance&${period(selectedYear, comparisonYear)}&dates=1`}>Conferir vigências</Link>
                                 {userRole === 'comercial' && 'A revisão cabe à gestão ou administração.'}
                             </div>
                         </div>

@@ -10,7 +10,7 @@ import { Camera, Save, User, Mail, Shield, AlertCircle, Loader2, Lock, Eye, EyeO
 import { useUserRole } from '../lib/UserRoleContext';
 import { supabase } from '../lib/supabase';
 import TaskModal from '../components/projects/TaskModal';
-import { markFeedbackRead, generateUserFeedback, getSmartUserFeedback, AiFeedback } from '../lib/ai-agent';
+import { markFeedbackRead, generateUserFeedback, latestFeedback, AiFeedback } from '../lib/ai-agent';
 import { getCompanyDisplayName } from '../lib/utils';
 
 const Account: React.FC = () => {
@@ -42,8 +42,10 @@ const Account: React.FC = () => {
     // AI Agent State
     const [aiMessage, setAiMessage] = useState<AiFeedback | null>(null);
     const [loadingAiMessage, setLoadingAiMessage] = useState(false);
-    const [feedbackError, setFeedbackError] = useState(false);
-    const [isPersistent, setIsPersistent] = useState(false);
+    const [feedbackError, setFeedbackError] = useState<'read' | 'generate' | null>(null);
+    const feedbackRequest = React.useRef(0);
+    const generating = React.useRef(false);
+    const isPersistent = myTasks.some(task => isOverdue(task));
 
     useEffect(() => {
         if (contextFullName) setFullName(contextFullName);
@@ -74,53 +76,41 @@ const Account: React.FC = () => {
         return () => { cancelled = true; };
     }, [canManageTasks, profileId, taskRevision]);
 
-    const initAiFeedback = useCallback(async (shouldForceNew = false) => {
-        if (!canManageTasks || !email || !profileId) return;
-
+    const initAiFeedback = useCallback(async (generate = false) => {
+        if (!canManageTasks || !email || !profileId || generating.current) return;
+        const request = ++feedbackRequest.current;
+        generating.current = generate;
         setLoadingAiMessage(true);
-        setFeedbackError(false);
+        setFeedbackError(null);
         try {
-            if (shouldForceNew) {
-                // Generate new feedback first
-                await generateUserFeedback(email, profileId, contextFullName || 'Equipe');
-            }
-
-            // Fetch smart feedback (gets latest relevant)
-            let result = await getSmartUserFeedback(email, profileId, contextFullName || 'Equipe');
-
-            if (!result.feedback && !shouldForceNew) {
-                // If initial load returned nothing, generate one (unless we just did)
-                await generateUserFeedback(email, profileId, contextFullName || 'Equipe');
-                result = await getSmartUserFeedback(email, profileId, contextFullName || 'Equipe');
-            }
-
-            setAiMessage(result.feedback);
-            setIsPersistent(result.isPersistent);
-
-        } catch (error) {
-            setFeedbackError(true);
+            const result = generate
+                ? await generateUserFeedback(email, profileId, contextFullName || 'Equipe')
+                : await latestFeedback(email, profileId);
+            if (request === feedbackRequest.current) setAiMessage(result);
+        } catch {
+            if (request === feedbackRequest.current) setFeedbackError(generate ? 'generate' : 'read');
         } finally {
-            setLoadingAiMessage(false);
+            if (request === feedbackRequest.current) {
+                generating.current = false;
+                setLoadingAiMessage(false);
+            }
         }
     }, [canManageTasks, email, profileId, contextFullName]);
 
     useEffect(() => {
-        if (canManageTasks && email && profileId) {
-            initAiFeedback();
-        }
-    }, [canManageTasks, initAiFeedback, email, profileId]);
+        setAiMessage(null);
+        void initAiFeedback();
+        return () => {
+            feedbackRequest.current++;
+            generating.current = false;
+        };
+    }, [initAiFeedback]);
 
     const handleMarkRead = async () => {
         if (!aiMessage) return;
         try {
             await markFeedbackRead(aiMessage.id);
-            if (!isPersistent) {
-                setAiMessage(null); // Hide if dismissible
-            } else {
-                // Keep showing but update state
-                // We create a new object to trigger re-render if needed, though react state update is enough
-                setAiMessage({ ...aiMessage, is_read: true });
-            }
+            setAiMessage(current => current?.id === aiMessage.id ? { ...current, is_read: true } : current);
         } catch (error) {
             setMessage({ type: 'error', text: 'Leitura do aviso não confirmada.' });
         }
@@ -242,8 +232,7 @@ const Account: React.FC = () => {
     const handleTaskSaved = () => {
         if (fullName) {
             setTaskRevision(current => current + 1);
-            // Refresh AI feedback forcing a new generation because context changed
-            initAiFeedback(true);
+
         }
     };
 
@@ -421,12 +410,9 @@ const Account: React.FC = () => {
                                                 <div className="h-2.5 bg-neutral-700 rounded w-full"></div>
                                                 <div className="h-2.5 bg-neutral-700 rounded w-3/4"></div>
                                             </div>
-                                        ) : feedbackError ? (
-                                            <p role="alert" className="text-neutral-300 text-sm">
-                                                Feedback indisponível. <button className="underline" onClick={() => initAiFeedback()}>Tentar novamente</button>
-                                            </p>
                                         ) : aiMessage ? (
                                             <div className="mt-2">
+                                                <p className="text-neutral-300 text-xs mb-2">Última mensagem · {new Date(aiMessage.created_at).toLocaleString('pt-BR')}</p>
                                                 <div className={`rounded-xl p-4 border text-neutral-200 leading-relaxed text-sm font-medium shadow-sm ${isPersistent
                                                     ? 'border-l-4 border-l-red-500 bg-red-500/10 border-red-500/30'
                                                     : 'bg-white/5 border-white/10'
@@ -449,11 +435,17 @@ const Account: React.FC = () => {
                                                     </button>
                                                 </div>
                                             </div>
-                                        ) : (
-                                            <p className="text-neutral-400 text-sm mt-1">
-                                                Tudo certo por aqui! Nenhuma mensagem nova do seu gestor.
-                                            </p>
+                                        ) : feedbackError ? null : (
+                                            <p className="text-neutral-300 text-sm mt-1">Você ainda não tem feedback salvo.</p>
                                         )}
+                                        {feedbackError && <p role="alert" className="text-neutral-200 text-sm">
+                                            {feedbackError === 'read' ? 'Não foi possível consultar o histórico.'
+                                                : 'Não foi possível confirmar a nova mensagem. Confira o histórico antes de gerar outra.'}
+                                        </p>}
+                                        <button className="min-h-11 text-sm font-semibold text-white underline" disabled={loadingAiMessage}
+                                            onClick={() => initAiFeedback(!feedbackError)}>
+                                            {feedbackError ? 'Consultar histórico novamente' : aiMessage ? 'Atualizar feedback' : 'Gerar feedback'}
+                                        </button>
                                     </div>
                                 </div>
                             </div>

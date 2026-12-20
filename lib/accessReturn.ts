@@ -8,9 +8,10 @@ const number = /^[1-9]\d{0,15}$/;
 const year = /^20\d{2}$/;
 const queues = {
     '/commercial-dashboard': { year, compare:year },
-    '/contracts': { pending: /^1$/, dates: /^1$/, from: /^finance$/, year, compare: year, month: /^20\d{2}-(?:0[1-9]|1[0-2])$/ },
+    '/contracts': { issue: /^(pending_reviews|missing_starts|inferred_starts|invalid_periods|missing_ends|missing_prices|incomplete_schedules|blocked_contracts)$/, pending: /^1$/, dates: /^1$/, from: /^finance$/, year, compare: year, month: /^20\d{2}-(?:0[1-9]|1[0-2])$/ },
     '/projects': { kanban: number, from: /^today$/, source: /^(contract|internal)$/, pending: /^(1|owner|portal|both|review)$/, archived: /^1$/ },
     '/meetings': { meeting: uuid, from: /^today$/ },
+    '/crm-chat': { conversation_id: uuid, lead_id: uuid, escolher: /^1$/ },
     '/crm': { lead_id: uuid },
     '/client': { delivery: uuid },
 } satisfies Partial<Record<ProtectedPath, Record<string, RegExp>>>;
@@ -42,6 +43,11 @@ export function accessDestination(raw: string | null, role?: UserRole): string |
     for (const [name, pattern] of Object.entries(rules)) {
         const values = input.getAll(name);
         if (values.length === 1 && pattern.test(values[0])) safe.set(name, values[0]);
+    }
+    // Não substituir um destino inválido pela primeira conversa da carteira.
+    if (key === '/crm-chat' && (input.has('conversation_id') || input.has('lead_id')) &&
+        (!safe.has('conversation_id') || (input.has('lead_id') && !safe.has('lead_id')))) {
+        return '/crm-chat?escolher=1';
     }
     return safe.size ? path + '?' + safe.toString() : path;
 }

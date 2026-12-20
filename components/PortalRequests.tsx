@@ -1,9 +1,10 @@
+import { AccessHelp } from './AccessHelp';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const labels = {pending:'Recebido', reviewing:'Em análise', contact:'Aguardando contato', closed:'Atendimento encerrado'};
 type Request = {id:string; requested_at:string; updated_at:string; email:string|null; state:keyof typeof labels};
-export default function PortalRequests({management=false}:{management?:boolean}) {
+export default function PortalRequests({management=false, compact=false}:{management?:boolean;compact?:boolean}) {
     const [rows,setRows] = useState<Request[]>([]);
     const [busy,setBusy] = useState(true);
     const [error,setError] = useState(false);
@@ -22,7 +23,7 @@ export default function PortalRequests({management=false}:{management?:boolean})
     };
     useEffect(()=>{void refresh()},[]);
     const button = 'min-h-11 font-semibold underline disabled:opacity-60';
-    return <section aria-label="Revisões de acesso" className="rounded-xl border border-neutral-300 dark:border-neutral-600 p-4 space-y-2 text-sm">
+    const content = <div role="region" aria-label="Revisões de acesso" className="rounded-xl border border-neutral-300 dark:border-neutral-600 p-4 space-y-2 text-sm">
         <h2 className="font-bold">{management ? 'Pedidos de acesso ao portal' : 'Revisão de acesso'}</h2>
         {error ? <p role="alert">Não foi possível confirmar os pedidos. Atualize antes de continuar.</p>
         : busy ? <p role="status">Consultando pedidos…</p> : <>
@@ -45,5 +46,11 @@ export default function PortalRequests({management=false}:{management?:boolean})
                 <button className="c4-primary" onClick={()=>refresh('request')}>Registrar pedido no portal</button>}
         </>}
         <button disabled={busy} className={button} onClick={()=>refresh()}>Atualizar pedidos</button>
-    </section>;
+        {!management && <AccessHelp portal protocol={rows[0]?.id.slice(0,8).toUpperCase()} />}
+    </div>;
+    if (!compact || management || error || rows.some(row => row.state !== 'closed')) return content;
+    return <details className="my-3">
+        <summary className="font-semibold underline cursor-pointer py-3">Falta um contrato ou uma entrega? Revisar acesso</summary>
+        {content}
+    </details>;
 }

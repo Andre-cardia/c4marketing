@@ -1,5 +1,5 @@
 import PortalRequests from "../../components/PortalRequests";
-import { AccessHelp, accessPanel, accessPrimary, accessSecondary } from '../../components/AccessHelp';
+import { accessPanel, accessPrimary, accessSecondary } from '../../components/AccessHelp';
 import { DeliverySummary } from './components/DeliverySummary';
 import { loadPortal, serviceLabel, type ProjectSummary } from '../../modules/operacao/public';
 import { canAccess } from '../../lib/navigation';
@@ -94,8 +94,7 @@ const ClientDashboard: React.FC = () => {
                         {hasDocuments ? ' Você pode consultar seus documentos abaixo.'
                             : checking ? '' : ' Confira se entrou com o e-mail usado no contrato. Se estiver correto, peça à equipe C4 para verificar o vínculo.'}</p>}
                 {!isPreviewMode && <ClientContracts {...documents} />}
-                {!isPreviewMode && !incomplete && !documents.pending && !hasDocuments && <PortalRequests />}
-                {!isPreviewMode && !incomplete && !documents.pending && <AccessHelp portal={!hasDocuments && !documents.unavailable} />}
+                {!isPreviewMode && <PortalRequests compact={hasDocuments} />}
                 <div className="flex flex-wrap gap-3 border-t pt-4 dark:border-neutral-700">
                     {!incomplete && <button className={accessSecondary} onClick={retry}>Atualizar entregas</button>}
                     <button className="underline font-semibold min-h-11" onClick={() => isPreviewMode ? navigate('/contracts',{replace:true}) : handleLogout()}>
@@ -114,7 +113,7 @@ const ClientDashboard: React.FC = () => {
     ) || firstProject.acceptance?.name || 'Cliente';
 
     const navInactive = 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white border border-transparent';
-    const navActive = 'bg-brand-coral/10 text-brand-coral border border-brand-coral/20';
+    const navActive = 'bg-brand-coral/10 text-[#a91b2a] dark:text-rose-300 border border-brand-coral/20';
 
     const menu = <>
                 <div className="p-6 flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800">
@@ -150,14 +149,14 @@ const ClientDashboard: React.FC = () => {
 
                 <div className="p-4 border-t border-neutral-200 dark:border-neutral-800">
                     <div className="flex items-center gap-3 px-3 py-3 mb-2 bg-neutral-50 dark:bg-neutral-800/50 rounded-c4 border border-neutral-200 dark:border-neutral-700/50">
-                        <div className="w-10 h-10 rounded-full bg-brand-coral/10 text-brand-coral flex items-center justify-center text-sm font-bold border border-brand-coral/20">
+                        <div className="w-10 h-10 rounded-full bg-brand-coral/10 text-[#a91b2a] dark:text-rose-300 flex items-center justify-center text-sm font-bold border border-brand-coral/20">
                             {(isPreviewMode ? firstProject.acceptance?.name : fullName)?.charAt(0) || '?'}
                         </div>
                         <div className="overflow-hidden">
                             <p className="text-sm font-bold truncate text-neutral-900 dark:text-white">
                                 {isPreviewMode ? firstProject.acceptance?.name : (fullName || 'Cliente')}
                             </p>
-                            <p className="text-neutral-500 text-xs truncate">
+                            <p className="text-neutral-600 dark:text-neutral-300 text-xs truncate">
                                 {isPreviewMode ? 'Prévia do portal' : email}
                             </p>
                         </div>
@@ -165,7 +164,7 @@ const ClientDashboard: React.FC = () => {
                     {!isPreviewMode && (
                         <button
                             onClick={handleLogout}
-                            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-neutral-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-c4 transition-all border border-transparent hover:border-red-200 dark:hover:border-red-500/20"
+                            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:text-red-800 dark:hover:text-red-200 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-c4 transition-all border border-transparent hover:border-red-200 dark:hover:border-red-500/20"
                         >
                             <LogOut size={14} />
                             Encerrar Sessão
@@ -222,7 +221,7 @@ const ClientDashboard: React.FC = () => {
                         <img src={LOGO_URL} alt="C4 Marketing" className="h-8 w-auto object-contain brightness-0 dark:invert" />
                     </div>
                     <div className="w-8 h-8 rounded-full bg-brand-coral/10 border border-brand-coral/20 flex items-center justify-center">
-                        <span className="text-xs font-bold text-brand-coral">
+                        <span className="text-xs font-bold text-[#a91b2a] dark:text-rose-300">
                             {(isPreviewMode ? firstProject.acceptance?.name : fullName)?.charAt(0) || '?'}
                         </span>
                     </div>
@@ -242,6 +241,7 @@ const ClientDashboard: React.FC = () => {
                             <RefreshCw size={15} />Atualizar entregas
                         </button>
                     </header>
+                    {!isPreviewMode && <PortalRequests compact />}
                     {incomplete && (
                         <div role="alert" className="mb-6 text-sm">
                             Algumas entregas estão indisponíveis.{' '}
@@ -286,7 +286,7 @@ const ClientDashboard: React.FC = () => {
                             </section>
                         ))}
                     </div>
-                    <footer className="mt-20 border-t border-neutral-200 dark:border-neutral-800 pt-8 text-center text-neutral-500 text-sm">
+                    <footer className="mt-20 border-t border-neutral-200 dark:border-neutral-800 pt-8 text-center text-neutral-600 dark:text-neutral-300 text-sm">
                         <p>© {new Date().getFullYear()} C4 Marketing. Todos os direitos reservados.</p>
                         <p className="mt-2 text-xs">Precisa de ajuda? Entre em contato com seu gerente de conta.</p>
                     </footer>

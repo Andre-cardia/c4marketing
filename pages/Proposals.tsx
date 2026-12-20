@@ -1,3 +1,4 @@
+import { fetchCommercialContext } from '../lib/commercial-ai-agent';
 import { ContractRegistration } from '../components/proposals/ContractRegistration';
 import { ContractPeriod, periodWarnings } from '../components/proposals/ContractPeriod';
 import PageHeading from '../components/PageHeading';
@@ -56,24 +57,18 @@ const getFinancialReviewSnapshot = (acceptance: Acceptance) => {
         : null;
 };
 
-const getAcceptanceMonthlyFee = (acceptance: Acceptance) => {
-    const reviewSnapshot = getFinancialReviewSnapshot(acceptance);
-    if (reviewSnapshot?.monthly_fee != null) return Number(reviewSnapshot.monthly_fee) || 0;
-    if (acceptance.contract_snapshot?.proposal?.monthly_fee != null) return Number(acceptance.contract_snapshot.proposal.monthly_fee) || 0;
-    if (acceptance.contract_snapshot?.proposal?.value != null) return Number(acceptance.contract_snapshot.proposal.value) || 0;
-    if (acceptance.contract_snapshot?.monthly_fee != null) return Number(acceptance.contract_snapshot.monthly_fee) || 0;
-    if (acceptance.proposal?.monthly_fee != null) return Number(acceptance.proposal.monthly_fee) || 0;
-    return 0;
+const readAmount = (...values: unknown[]): number | null => {
+    const raw = values.find(v => v != null && String(v).trim() !== '');
+    if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+    const amount = Number(raw);
+    return Number.isFinite(amount) && amount >= 0 ? amount : null;
 };
-
-const getAcceptanceNonRecurringTotal = (acceptance: Acceptance) => {
-    const reviewSnapshot = getFinancialReviewSnapshot(acceptance);
-    if (reviewSnapshot?.non_recurring_total != null) return Number(reviewSnapshot.non_recurring_total) || 0;
-    if (acceptance.contract_snapshot?.proposal?.setup_fee != null) return Number(acceptance.contract_snapshot.proposal.setup_fee) || 0;
-    if (acceptance.contract_snapshot?.setup_fee != null) return Number(acceptance.contract_snapshot.setup_fee) || 0;
-    if (acceptance.proposal?.setup_fee != null) return Number(acceptance.proposal.setup_fee) || 0;
-    return 0;
-};
+const getAcceptanceMonthlyFee = (a: Acceptance) => readAmount(
+    getFinancialReviewSnapshot(a)?.monthly_fee, a.contract_snapshot?.proposal?.monthly_fee,
+    a.contract_snapshot?.proposal?.value, a.contract_snapshot?.monthly_fee, a.proposal?.monthly_fee);
+const getAcceptanceNonRecurringTotal = (a: Acceptance) => readAmount(
+    getFinancialReviewSnapshot(a)?.non_recurring_total, a.contract_snapshot?.proposal?.setup_fee,
+    a.contract_snapshot?.setup_fee, a.proposal?.setup_fee);
 
 const isFinancialReviewPending = (acceptance: Acceptance) => acceptance.financial_review_status === 'pending';
 
@@ -125,12 +120,17 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         && rawMonth.slice(0, 4) === year ? rawMonth : '';
     const pendingYear = onlyPending && params.get('from') === 'finance' && /^\d{4}$/.test(year) ? year : '';
     const onlyDates = !onlyPending && params.get('dates') === '1';
+    const reason = !onlyDates && !onlyPending ? params.get('issue') : null;
+    const [scope, setScope] = useState<{key: string; warning: string; ids: number[]}>();
+    const scopeKey = month + '/' + reason;
+    const activeScope = scope?.key === scopeKey ? scope : undefined;
     const searchTerm = params.get('q') || '';
-    const filter = (search: string, pending = onlyPending, dates = onlyDates) => {
+    const filter = (search: string, pending = onlyPending, dates = onlyDates, clearIssue = false) => {
         const next = new URLSearchParams(params);
         next.delete('pending');
         next.delete('dates');
         next.delete('q');
+        if (pending || dates || clearIssue) next.delete('issue');
         if (pending) next.set('pending', '1');
         if (dates) next.set('dates', '1');
         if (search) next.set('q', search);
@@ -167,7 +167,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         if (contracts) void fetchAcceptances();
         else void fetchData();
         return () => { acceptanceRequest.current++; };
-    }, []);
+    }, [contracts, scopeKey]);
 
     const fetchData = async () => {
         setLoading(true);
@@ -197,8 +197,17 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         const request = ++acceptanceRequest.current;
         setAcceptanceState('loading');
         try {
-            const rows = await readFinancialAcceptances();
+            const [rows, context] = await Promise.all([
+                readFinancialAcceptances(),
+                reason && month ? fetchCommercialContext(Number(year)) : undefined,
+            ]);
+            const match = context?.cases?.find(item => item.month === month && item.reason === reason);
             if (request !== acceptanceRequest.current) return;
+            setScope(reason ? {
+                key: scopeKey,
+                warning: match?.warning ?? 'Aviso indisponível ou já resolvido. Volte ao Financeiro para atualizar.',
+                ids: match?.ids ?? [],
+            } : undefined);
             setAcceptances(rows);
             setLastRead(new Date());
             setAcceptanceState('ready');
@@ -296,7 +305,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
     };
 
     const getFinancialReviewPresentation = (acceptance: Acceptance) => {
-        const nonRecurringTotal = getAcceptanceNonRecurringTotal(acceptance);
+        const nonRecurringTotal = getAcceptanceNonRecurringTotal(acceptance) ?? 0;
         const installments = Array.isArray(acceptance.acceptance_financial_installments)
             ? acceptance.acceptance_financial_installments
             : [];
@@ -392,6 +401,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         isFinancialReviewPending(row) && (!pendingYear || pendingInYear(row, pendingYear))), [acceptances, pendingYear]);
     const filteredAcceptances = useMemo(() => {
         let sorted = [...(onlyPending ? pendingRows : acceptances)];
+        if (reason) sorted = sorted.filter(row => activeScope?.ids.includes(Number(row.id)));
         if (onlyDates) sorted = sorted.filter(row => periodWarnings(row).length);
 
         if (searchTerm) {
@@ -431,7 +441,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
         });
 
         return sorted;
-    }, [acceptances, sortAcceptances, searchTerm, onlyPending, onlyDates, pendingRows]);
+    }, [acceptances, sortAcceptances, searchTerm, onlyPending, onlyDates, pendingRows, activeScope, reason]);
 
     const getSortIconProposal = (key: SortKeyProposal) => {
         if (sortProposals.key !== key) return <ArrowUpDown className="w-4 h-4 opacity-30" />;
@@ -445,7 +455,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
 
     const periodCount = acceptances.filter(row => periodWarnings(row).length > 0).length;
     const pendingFinancialReviewCount = pendingRows.length;
-    const pendingBlockedFinancialReviewCount = pendingRows.filter(row => getAcceptanceNonRecurringTotal(row) > 0).length;
+    const pendingBlockedFinancialReviewCount = pendingRows.filter(row => (getAcceptanceNonRecurringTotal(row) ?? 0) > 0).length;
 
     if (!contracts) return (
         <div className="space-y-8">
@@ -602,8 +612,9 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
             </PageHeading>
             {acceptanceState === 'ready' && <div className="flex flex-wrap gap-3 text-sm">
                 <span>{filteredAcceptances.length} de {acceptances.length} {acceptances.length === 1 ? 'contrato' : 'contratos'}</span>
-                {(searchTerm || onlyDates || onlyPending) &&
-                    <button className="font-semibold underline" onClick={() => filter('', false, false)}>Limpar filtros</button>}
+                {reason && activeScope && <strong role="status">{month} · {activeScope.warning}</strong>}
+                {(reason || searchTerm || onlyDates || onlyPending) &&
+                    <button className="font-semibold underline" onClick={() => filter('', false, false, true)}>Limpar filtros</button>}
                 <button className="font-semibold underline" onClick={fetchAcceptances}>Atualizar contratos</button>
             </div>}
 
@@ -639,7 +650,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
                 {acceptanceState === 'loading' ? (
                     <div className="p-8 text-center text-neutral-400">Carregando contratos...</div>
                 ) : acceptanceState === 'unavailable' && !filteredAcceptances.length ? null : filteredAcceptances.length === 0 ? (
-                    <div className="p-8 text-center text-neutral-400">{onlyPending || onlyDates || searchTerm ? 'Nenhum contrato corresponde aos filtros.' : 'Nenhum aceite registrado ainda.'}</div>
+                    <div className="p-8 text-center text-neutral-400">{reason || onlyPending || onlyDates || searchTerm ? 'Nenhum contrato corresponde aos filtros.' : 'Nenhum aceite registrado ainda.'}</div>
                 ) : (
                     <fieldset className="min-w-0 divide-y dark:divide-neutral-700" disabled={acceptanceState !== 'ready'}>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs font-semibold">

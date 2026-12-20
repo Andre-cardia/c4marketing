@@ -225,67 +225,11 @@ async function getUserTaskStats(profileId: string) {
     return { activeTasks, approvalTasks, overdueTasks, highPriority };
 }
 
-export interface SmartFeedback {
-    feedback: AiFeedback | null;
-    isPersistent: boolean;
-}
-
-// How long before a feedback message is considered stale and needs regeneration (ms)
-const FEEDBACK_STALE_MS = 6 * 60 * 60 * 1000; // 6 hours
-
-/**
- * Returns true if the feedback message was generated before the overdue condition
- * existed, or is simply older than FEEDBACK_STALE_MS.
- */
-function isFeedbackStale(feedback: AiFeedback | undefined): boolean {
-    if (!feedback) return true;
-    return Date.now() - new Date(feedback.created_at).getTime() > FEEDBACK_STALE_MS;
-}
-
-/**
- * Gets feedback intelligently:
- * - Overdue tasks → always show latest; regenerate if stale (> 6 h) so message reflects real state.
- * - No overdue tasks → show latest UNREAD; generate positive reinforcement if none.
- */
-export async function getSmartUserFeedback(userEmail: string, profileId: string, userName: string): Promise<SmartFeedback> {
-    const { overdueTasks, activeTasks } = await getUserTaskStats(profileId);
-    const hasOverdue = overdueTasks.length > 0;
-
-    // 1. Fetch latest feedback (read or unread)
-    const { data: latestAny, error } = await supabase
-        .from('ai_feedback')
-        .select('*')
+// Ler o histórico não exige uma chamada ao gerador.
+export async function latestFeedback(userEmail: string, profileId: string): Promise<AiFeedback | null> {
+    const { data, error } = await supabase.from('ai_feedback').select('*')
         .eq('user_email', userEmail).eq('recipient_profile_id', profileId)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-    if (error) throw error;
-
-    const latest = latestAny?.[0] as AiFeedback | undefined;
-
-    // 2. Logic
-    if (hasOverdue) {
-        // If feedback is stale (older than 6 h or missing), regenerate so the
-        // message reflects the CURRENT overdue state — not a past "all clear" message.
-        if (isFeedbackStale(latest)) {
-            const newFeedback = await generateUserFeedback(userEmail, profileId, userName);
-            return { feedback: newFeedback, isPersistent: true };
-        }
-        return { feedback: latest!, isPersistent: true };
-    } else {
-        // No overdue tasks.
-        if (latest && !latest.is_read) {
-            // Has unread feedback → show it
-            return { feedback: latest, isPersistent: false };
-        }
-
-        // All messages read and no overdue: generate positive reinforcement
-        // only if we haven't already done so in the last 6 h.
-        if (isFeedbackStale(latest)) {
-            const newFeedback = await generateUserFeedback(userEmail, profileId, userName);
-            return { feedback: newFeedback, isPersistent: false };
-        }
-
-        return { feedback: latest ?? null, isPersistent: false };
-    }
+        .order('created_at', { ascending: false }).limit(1);
+    if (error || !Array.isArray(data)) throw new Error('Falha ao consultar feedback.');
+    return data[0] ?? null;
 }

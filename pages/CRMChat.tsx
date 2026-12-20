@@ -147,8 +147,11 @@ const CRMChatSession: React.FC = () => {
   const location = useLocation();
   const returnKey = JSON.stringify([profileId, location.key]);
   const previous = chatReturns.get(returnKey);
-  const selectedConversationId = params.get('conversation_id') ?? previous?.conversationId ?? defaultId;
-  const originLead = params.get('lead_id') ?? previous?.leadId ?? null;
+  const explicitTarget = params.has('conversation_id') || params.has('lead_id') || params.has('escolher');
+  const selectedConversationId = explicitTarget
+    ? (params.has('escolher') ? null : params.get('conversation_id'))
+    : previous?.conversationId ?? defaultId;
+  const originLead = explicitTarget ? params.get('lead_id') : previous?.leadId ?? null;
   const matches = conversations.filter(row => row.id === selectedConversationId);
   const selectedConversation = matches.length === 1 && params.getAll('conversation_id').length < 2
     && params.getAll('lead_id').length < 2 && (originLead === null || (
@@ -158,7 +161,7 @@ const CRMChatSession: React.FC = () => {
   const chooseConversation = (id: string) => {
     chatReturns.delete(returnKey);
     setDefaultId(id);
-    if (params.has('conversation_id') || params.has('lead_id')) setParams({}, { replace: true });
+    if (explicitTarget) setParams({}, { replace: true });
   };
 
   const handleReauthRequired = useCallback((message?: string | null) => {
@@ -767,7 +770,7 @@ const CRMChatSession: React.FC = () => {
               <div>
                 <h2 className="text-lg font-black text-slate-950 dark:text-white">Selecione uma conversa</h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-neutral-500">
-                  {conversationsReady && (params.has('conversation_id') || !!originLead)
+                  {conversationsReady && (explicitTarget || !!originLead)
                     ? 'Conversa ou vínculo indisponível. Escolha um contato na lista.'
                     : 'Escolha um contato para visualizar o histórico e responder.'}
                 </p>

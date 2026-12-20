@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { CheckCircle } from 'lucide-react';
 import { useUserRole } from '../../lib/UserRoleContext';
 import { canAccess } from '../../lib/navigation';
@@ -108,6 +108,17 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
     const canEdit = (data: FormSnapshot) => data.editable && (data.status === 'pending' || manager);
     const locked = !canEdit(base);
     const Screen = screens[route.form];
+    const { userRole } = useUserRole();
+    const dirty = !locked && !receipt && JSON.stringify(answers) !== JSON.stringify(base.answers);
+    useEffect(() => {
+        if (!dirty) return;
+        const warn = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = true;
+        };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [dirty]);
 
     async function request(action: 'save' | 'check') {
         if (locked || inFlight.current || remote) return;
@@ -160,6 +171,11 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
         <p>{base.status === 'completed' ? 'Formulário validado.' : 'Aguardando validação da equipe C4.'}</p>
         <p className="break-all text-sm">Projeto {route.id} · Versão {receipt.version}</p>
         <p>{new Date(receipt.saved_at).toLocaleString('pt-BR')}</p>
+        <Link className="block font-semibold text-blue-800 underline" to={userRole === 'cliente'
+            ? `/client?delivery=${route.id}`
+            : `/projects/${base.acceptance_id}/${route.form.split('-')[0]}?delivery=${route.id}`}>
+            {userRole === 'cliente' ? 'Voltar ao portal' : 'Voltar à entrega'}
+        </Link>
         <button className="underline" onClick={() => setReceipt(undefined)}>Revisar respostas</button>
     </Message>;
 
@@ -194,6 +210,9 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
                 </p>}
                 {manager && !locked && <p>Você está editando como membro da equipe.</p>}
             </div>
+            {dirty && <p role="status" className="my-3 rounded-xl p-3 text-sm bg-amber-50 text-amber-950">
+                Alterações não salvas. Se sair ou recarregar a página, você poderá perder as respostas. Envie e aguarde a confirmação.
+            </p>}
             <Screen answers={answers} locked={locked || !!remote} saving={busy} notice={notice}
                 change={(key, value) => setAnswers(prev => visible({ ...prev, [key]: value }))}
                 submit={() => request('save')} />

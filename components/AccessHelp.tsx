@@ -11,14 +11,15 @@ export const accessPanel = "w-full min-w-0 max-w-lg rounded-2xl border border-ne
 export const accessPrimary = "inline-flex items-center justify-center gap-2 rounded-lg min-h-11 px-4 py-3 text-sm font-bold bg-[#c6202d] hover:bg-[#a81924] text-white";
 export const accessSecondary = "inline-flex items-center justify-center gap-2 rounded-lg min-h-11 px-4 py-3 text-sm font-semibold border border-neutral-300 dark:border-neutral-600 hover:underline";
 
-export function AccessHelp({ portal = false }: { portal?: boolean }) {
+export function AccessHelp({ portal = false, protocol }: { portal?: boolean; protocol?: string }) {
     const subject = portal ? 'Revisão de acesso ao portal' : 'Ajuda para consultar um contrato';
-    const body = 'Olá, equipe C4. Poderiam conferir meu acesso?\nEmpresa: \nE-mail usado para entrar: ';
+    const body = 'Olá, equipe C4. Poderiam conferir meu acesso?\nEmpresa: \nE-mail usado para entrar: ' +
+        (portal ? '\nContrato ou entrega que falta: ' + (protocol ? '\nProtocolo: ' + protocol : '') : '');
     return <div className="space-y-2">
-        <a className={portal ? accessPrimary : accessSecondary}
+        <a className={accessSecondary}
             href={`mailto:${COMMERCIAL_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
             <Mail size={17} aria-hidden="true" />
-            {portal ? 'Solicitar revisão de acesso' : 'Pedir ajuda à C4'}
+            {portal ? 'Falar com a equipe por e-mail' : 'Pedir ajuda à C4'}
         </a>
         <p className="text-xs leading-5 text-neutral-600 dark:text-neutral-300">
             O botão abre seu e-mail. Você também pode escrever para <strong className="inline-block max-w-full break-all">{COMMERCIAL_EMAIL}</strong>.

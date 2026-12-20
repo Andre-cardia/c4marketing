@@ -39,6 +39,7 @@ export interface CommercialContext {
     mrrGrowth?: number;
     hasPendingReviews: boolean;
     notices: string[];
+    cases?: { month: string; reason: string; warning: string; ids: number[] }[];
 }
 
 export interface ChatMessage {
@@ -117,6 +118,7 @@ export async function fetchCommercialContext(
     const currentKey = commercialMonth(today);
     const byMonth = new Map<string, MonthlyMetrics>();
     const noticeMonths = new Map<string, string[]>();
+    const cases: NonNullable<CommercialContext['cases']> = [];
     let hasPendingReviews = false;
     let recurringCents = 0;
     let setupCents = 0;
@@ -134,7 +136,14 @@ export async function fetchCommercialContext(
         requireData(row.partial === (warnings.length > 0));
         if (keys.includes(month)) {
             hasPendingReviews ||= row.quality.pending_reviews > 0;
-            for (const warning of warnings) {
+            const reasons = ['inferred_starts', 'invalid_periods', 'pending_reviews', 'missing_starts',
+                'missing_ends', 'missing_prices', 'incomplete_schedules', 'blocked_contracts'].filter(key => row.quality[key]);
+            for (const [index, warning] of warnings.entries()) {
+                const reason = reasons[index];
+                const ids = row.quality.cases?.[reason];
+                if (Array.isArray(ids) && ids.length === row.quality[reason] && ids.every(Number.isSafeInteger)) {
+                    cases.push({ month, reason, warning, ids });
+                }
                 noticeMonths.set(warning, [...(noticeMonths.get(warning) ?? []), month]);
             }
             recurringCents += mrr_cents;
@@ -188,7 +197,7 @@ export async function fetchCommercialContext(
         averageConversionRate: roundRate(months.reduce((sum, m) => sum + m.conversionRate, 0) / months.length),
         averageChurnRate: roundRate(avgChurn),
         mrrGrowth: previous.mrr > 0 ? roundRate((current.mrr - previous.mrr) / previous.mrr * 100) : undefined,
-        hasPendingReviews, notices,
+        hasPendingReviews, notices, cases,
     };
 }
 
