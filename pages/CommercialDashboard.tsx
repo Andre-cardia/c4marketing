@@ -477,6 +477,13 @@ const CommercialDashboard: React.FC = () => {
     const [attempt, setAttempt] = useState(0);
     const context = result?.year === selectedYear && result.comparisonYear === comparisonYear ? result : null;
     const loading = !context && !error;
+    const returnMonth = params.get('month');
+    const returnIssue = params.get('issue');
+    const matches = (item: {month:string; reason:string}) => item.month === returnMonth && item.reason === returnIssue;
+    const returnTarget = React.useRef<HTMLAnchorElement>(null);
+    useEffect(() => {
+        if (context && returnIssue && returnMonth) returnTarget.current?.focus();
+    }, [context, returnIssue, returnMonth]);
     const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
     useEffect(() => {
@@ -577,15 +584,19 @@ const CommercialDashboard: React.FC = () => {
                         <p>Agenda financeira de {context.year} por competência. Os valores previstos não comprovam recebimento.</p>
                         <p>A última revisão vale desde o início da cobrança. O histórico de ajustes anteriores não está disponível.</p>
                     </div>
+                    {returnIssue && returnMonth && !context.cases?.some(matches) &&
+                        <p role="status">O aviso consultado não consta mais na lista deste período.</p>}
                     {context.notices.length > 0 && (
                         <div role="status" className="rounded-c4 border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
                             <span className="font-bold">Projeção parcial.</span> {context.notices.map(notice => {
                                 const links = context.cases?.filter(item => notice === item.warning || notice.endsWith(' — ' + item.warning));
                                 if (!links?.length) return <p key={notice}>{notice}</p>;
-                                return <details key={notice} className="my-2">
+                                return <details key={notice} open={links.some(matches)} className="my-2">
                                     <summary className="cursor-pointer font-semibold">{notice} Ver por mês</summary>
                                     <div className="flex flex-wrap gap-2 py-2">
-                                        {links.map(({ month, reason, ids }) => <Link key={month}
+                                        {links.map(({ month, reason, ids }) => <Link key={month + reason}
+                                            ref={matches({month,reason}) ? returnTarget : undefined}
+                                            aria-current={matches({month,reason}) ? 'location' : undefined}
                                             className="c4-secondary"
                                             to={`/contracts?from=finance&${period(selectedYear, comparisonYear)}&month=${month}&issue=${reason}`}>
                                             {month.slice(5)}/{month.slice(0, 4)} · {ids.length} {ids.length === 1 ? 'contrato' : 'contratos'}

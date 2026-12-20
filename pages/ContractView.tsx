@@ -184,14 +184,14 @@ const ContractView: React.FC = () => {
             <div className="print:hidden">
                 <Header />
                 <div className="max-w-4xl mx-auto px-4 py-6 flex flex-wrap gap-3 justify-between items-center">
-                    <button onClick={() => navigate(slug ? `/p/${slug}` : '/')} className="flex items-center gap-2 text-slate-600 hover:text-brand-coral">
+                    <button onClick={() => navigate(slug ? `/p/${slug}` : '/')} className="flex items-center gap-2 text-slate-600 hover:text-[#b51e30]">
                         <ArrowLeft className="w-5 h-5" /> {slug ? 'Voltar para Proposta' : 'Voltar'}
                     </button>
                     {signedId ? <SignedFiles id={signedId} /> : <div className="flex gap-4">
                         <button onClick={handlePrint} className="flex items-center gap-2 bg-white text-slate-700 px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-bold shadow-sm">
                             <Printer className="w-5 h-5" /> Imprimir
                         </button>
-                        <button onClick={generatePDF} className="flex items-center gap-2 bg-brand-coral text-white px-4 py-2 rounded-lg hover:bg-red-500 font-bold shadow-md">
+                        <button onClick={generatePDF} className="flex items-center gap-2 bg-[#b51e30] text-white px-4 py-2 rounded-lg hover:bg-red-900 font-bold shadow-md">
                             <Download className="w-5 h-5" /> Baixar PDF
                         </button>
                     </div>}
@@ -464,14 +464,14 @@ const ContractView: React.FC = () => {
                         <p className="font-bold text-sm">{proposal.company_name}</p>
                         <p className="text-xs text-slate-500">{proposal.responsible_name}</p>
                         {proposal.accepted_at && (
-                            <p className="text-xs text-slate-400 mt-1">
+                            <p className="text-xs text-slate-600 mt-1">
                                 Aceite Digital em {formatOfficialAcceptanceTimestamp(proposal.accepted_at)}
                             </p>
                         )}
                     </div>
                 </div>
 
-                <div className="text-center mt-12 text-[10px] text-slate-400 print:hidden">
+                <div className="text-center mt-12 text-[10px] text-slate-600 print:hidden">
                     {!proposal.accepted_at && <p>Minuta para conferência. O aceite ainda não foi registrado.</p>}
                 </div>
 

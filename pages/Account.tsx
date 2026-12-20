@@ -1,3 +1,4 @@
+import { FeedbackReview } from '../components/FeedbackReview';
 import { activeProjectNames } from '../modules/operacao/public';
 import { personalTasks, type Task } from '../modules/trabalho/public';
 import { updateOwnProfile } from '../modules/identidade/public';
@@ -436,7 +437,7 @@ const Account: React.FC = () => {
                                                 </div>
                                             </div>
                                         ) : feedbackError ? null : (
-                                            <p className="text-neutral-300 text-sm mt-1">Você ainda não tem feedback salvo.</p>
+                                            <p className="text-neutral-300 text-sm mt-1">Nenhuma mensagem vinculada ao seu perfil atual. Mensagens antigas sem vínculo precisam de conferência pela gestão.</p>
                                         )}
                                         {feedbackError && <p role="alert" className="text-neutral-200 text-sm">
                                             {feedbackError === 'read' ? 'Não foi possível consultar o histórico.'
@@ -446,6 +447,8 @@ const Account: React.FC = () => {
                                             onClick={() => initAiFeedback(!feedbackError)}>
                                             {feedbackError ? 'Consultar histórico novamente' : aiMessage ? 'Atualizar feedback' : 'Gerar feedback'}
                                         </button>
+                                        {(userRole === 'admin' || userRole === 'gestor') &&
+                                            <FeedbackReview key={profileId} />}
                                     </div>
                                 </div>
                             </div>

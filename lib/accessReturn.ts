@@ -6,9 +6,11 @@ import { parseFormPath } from '../modules/externalForms/public';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const number = /^[1-9]\d{0,15}$/;
 const year = /^20\d{2}$/;
+const issue = /^(pending_reviews|missing_starts|inferred_starts|invalid_periods|missing_ends|missing_prices|incomplete_schedules|blocked_contracts)$/;
+const month = /^20\d{2}-(?:0[1-9]|1[0-2])$/;
 const queues = {
-    '/commercial-dashboard': { year, compare:year },
-    '/contracts': { issue: /^(pending_reviews|missing_starts|inferred_starts|invalid_periods|missing_ends|missing_prices|incomplete_schedules|blocked_contracts)$/, pending: /^1$/, dates: /^1$/, from: /^finance$/, year, compare: year, month: /^20\d{2}-(?:0[1-9]|1[0-2])$/ },
+    '/commercial-dashboard': { year, compare:year, month, issue },
+    '/contracts': { issue, pending: /^1$/, dates: /^1$/, from: /^finance$/, year, compare: year, month },
     '/projects': { kanban: number, from: /^today$/, source: /^(contract|internal)$/, pending: /^(1|owner|portal|both|review)$/, archived: /^1$/ },
     '/meetings': { meeting: uuid, from: /^today$/ },
     '/crm-chat': { conversation_id: uuid, lead_id: uuid, escolher: /^1$/ },

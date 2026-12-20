@@ -97,7 +97,7 @@ export default function Questionnaire({ sections, submitLabel, intro, answers, c
             <div className="mt-10 pt-6 border-t border-slate-100 flex flex-wrap gap-3 justify-between">
                 <button onClick={() => move(-1)} disabled={index === 0 || saving}
                     className="flex items-center gap-2 px-4 py-3 font-bold text-slate-500 rounded-xl disabled:opacity-40">
-                    <ArrowLeft size={20} /> Voltar
+                    <ArrowLeft size={20} /> Seção anterior
                 </button>
                 {(!last || !locked) && <button onClick={last ? submit : () => move(1)} disabled={saving}
                     className="flex items-center gap-2 px-5 py-3 bg-[#b51e30] text-white font-bold rounded-xl disabled:opacity-50">

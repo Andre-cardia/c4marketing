@@ -4,7 +4,7 @@ import type { EditorProps } from './ExternalForm';
 import Questionnaire from './Questionnaire';
 import type { Answers } from '../../modules/externalForms/public';
 
-const SECTIONS = [
+export const SECTIONS = [
     {
         id: 'client_info',
         title: '1. Informações do Cliente',

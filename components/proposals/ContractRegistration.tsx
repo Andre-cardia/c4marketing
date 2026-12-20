@@ -15,6 +15,11 @@ export function ContractRegistration({ row, close, saved }: {
     const emailChanged = email.trim() !== (row.email ?? '').trim();
     const cnpjChanged = cnpj.trim() !== (row.cnpj ?? '').trim();
     const changed = emailChanged || cnpjChanged;
+    const requestClose = () => {
+        if (saving) return;
+        const edited = email !== (row.email ?? '') || cnpj !== (row.cnpj ?? '');
+        if (!edited || window.confirm('Descartar as alterações do cadastro deste contrato?')) close();
+    };
     useEffect(() => {
         const element = dialog.current!;
         element.showModal();
@@ -43,7 +48,7 @@ export function ContractRegistration({ row, close, saved }: {
 
     return <dialog ref={dialog} aria-labelledby="registration-title"
         className="m-auto w-96 max-w-[94vw] rounded-2xl bg-white dark:bg-neutral-900 dark:text-white backdrop:bg-black/60"
-        onCancel={event => { event.preventDefault(); if (!saving) close(); }}>
+        onCancel={event => { event.preventDefault(); requestClose(); }}>
         <form onSubmit={submit} className="space-y-4 p-5 text-sm">
             <h2 id="registration-title" className="font-bold text-lg break-words">Cadastro · Contrato #{row.id} · {row.company_name}</h2>
             <p>Alterar o cadastro não transfere o acesso ao portal. Confira o e-mail antes de salvar.</p>
@@ -59,7 +64,7 @@ export function ContractRegistration({ row, close, saved }: {
                 {error && <p role="alert">{error}</p>}
                 <div className="flex flex-wrap gap-2">
                     <button type="submit" className="c4-primary" disabled={!changed}>{saving ? 'Salvando…' : 'Salvar cadastro'}</button>
-                    <button type="button" className="c4-secondary" onClick={close}>Cancelar</button>
+                    <button type="button" className="c4-secondary" onClick={requestClose}>Cancelar</button>
                 </div>
             </fieldset>
         </form>

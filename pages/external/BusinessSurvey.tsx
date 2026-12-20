@@ -2,7 +2,7 @@ import React from 'react';
 import type { EditorProps } from './ExternalForm';
 import Questionnaire from './Questionnaire';
 
-const SECTIONS = [
+export const SECTIONS = [
     {
         id: 'business',
         title: 'Seção 1: O Negócio e a Oferta',

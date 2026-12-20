@@ -122,7 +122,7 @@ const ProposalView: React.FC = () => {
             <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4">
                 <h1 className="text-4xl font-black text-slate-900 mb-4">404</h1>
                 <p className="text-slate-500 mb-8">Proposta não encontrada ou expirada.</p>
-                <a href="/" className="text-brand-coral font-bold hover:underline">Voltar ao início</a>
+                <a href="/" className="text-[#b51e30] font-bold hover:underline">Voltar ao início</a>
             </div>
         );
     }
@@ -144,7 +144,7 @@ const ProposalView: React.FC = () => {
                 {!alreadyAccepted && canShowTerms && !invalidPricing && (
                     <button
                         onClick={() => setShowForm(true)}
-                        className="bg-brand-coral text-white p-4 px-8 rounded-full shadow-2xl hover:bg-red-500 hover:scale-105 transition-all font-bold text-lg"
+                        className="bg-[#b51e30] text-white p-4 px-8 rounded-full shadow-2xl hover:bg-red-900 hover:scale-105 transition-all font-bold text-lg"
                     >
                         Aceitar Proposta
                     </button>

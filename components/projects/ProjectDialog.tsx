@@ -7,6 +7,7 @@ export function ProjectDialog({ label, className, close, children }: Props) {
     useLayoutEffect(() => {
         const el = dialog.current!;
         el.showModal();
+        el.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
         return () => el.close();
     }, []);
 

@@ -56,7 +56,7 @@ const Hero: React.FC<HeroProps> = ({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-coral/10 text-brand-coral text-xs font-bold uppercase tracking-widest mb-6">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-coral/10 text-[#b51e30] text-xs font-bold uppercase tracking-widest mb-6">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-coral opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-coral"></span>
@@ -65,24 +65,24 @@ const Hero: React.FC<HeroProps> = ({
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 leading-[1.1] mb-8">
-            Escalando os Resultados da <span className="text-brand-coral">{companyName}</span>
+            Escalando os Resultados da <span className="text-[#b51e30]">{companyName}</span>
           </h1>
 
           <div className="flex flex-col sm:flex-row gap-8 items-start sm:items-center text-slate-600 mb-12">
             <div>
-              <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Para:</p>
+              <p className="text-xs uppercase tracking-wider font-bold mb-1 text-slate-700">Para:</p>
               <p className="text-lg font-semibold text-slate-800">{responsibleName}</p>
             </div>
             <div className="w-px h-12 bg-slate-200 hidden sm:block"></div>
             <div>
-              <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Data:</p>
+              <p className="text-xs uppercase tracking-wider font-bold mb-1 text-slate-700">Data:</p>
               <p className="text-lg font-semibold text-slate-800">{displayDate}</p>
             </div>
             {serviceIds.some(isRecurringContractService) && (
               <>
                 <div className="w-px h-12 bg-slate-200 hidden sm:block"></div>
                 <div>
-                  <p className="text-xs uppercase tracking-wider font-bold mb-1 opacity-50">Vigência:</p>
+                  <p className="text-xs uppercase tracking-wider font-bold mb-1 text-slate-700">Vigência:</p>
                   <p className="text-lg font-semibold text-slate-800">{contractDuration} {contractDuration === 1 ? 'mês' : 'meses'}</p>
                 </div>
               </>

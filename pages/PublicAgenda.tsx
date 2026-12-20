@@ -111,7 +111,7 @@ export default function PublicAgenda() {
                         <AgendaBooking key={slug} slug={slug!} />
                     )}
                 </section>
-                <p className="p-5 text-sm text-neutral-500">
+                <p className="p-5 text-sm text-neutral-700 dark:text-neutral-200">
                     Usamos seus dados para organizar a reunião e enviar avisos. Guarde o link de gerenciamento em
                     sigilo.{' '}
                     <a href="/privacidade-agenda.html" target="_blank" rel="noopener noreferrer" className="underline">

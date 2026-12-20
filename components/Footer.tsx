@@ -24,7 +24,7 @@ const Footer: React.FC<FooterProps> = ({ isAccepted }) => {
 
           <div className="grid grid-cols-2 gap-8 md:gap-16">
             <div className="space-y-4">
-              <h5 className="font-bold text-xs uppercase tracking-widest text-slate-400">Contato</h5>
+              <h5 className="font-bold text-xs uppercase tracking-widest text-slate-600">Contato</h5>
               <p className="text-sm text-slate-600">comercial@c4marketing.com.br</p>
               <p className="text-sm text-slate-600">Florianópolis, SC</p>
             </div>
@@ -33,10 +33,10 @@ const Footer: React.FC<FooterProps> = ({ isAccepted }) => {
         </div>
 
         <div className="flex flex-col md:flex-row justify-between items-center pt-8 border-t border-slate-100 gap-4">
-          <p className="text-xs text-slate-400">{C4_CONTRACT_COMPANY_NAME} · CNPJ {C4_CONTRACT_COMPANY_CNPJ}</p>
-          <div className="flex gap-6 text-xs text-slate-400">
-            <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-brand-coral">Termos de Uso</a>
-            <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-brand-coral">Privacidade</a>
+          <p className="text-xs text-slate-600">{C4_CONTRACT_COMPANY_NAME} · CNPJ {C4_CONTRACT_COMPANY_CNPJ}</p>
+          <div className="flex gap-6 text-xs text-slate-600">
+            <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-[#b51e30]">Termos de Uso</a>
+            <a href="https://c4marketing.com.br/politicas-de-privacidade/" target="_blank" rel="noopener noreferrer" className="hover:text-[#b51e30]">Privacidade</a>
           </div>
         </div>
       </div>

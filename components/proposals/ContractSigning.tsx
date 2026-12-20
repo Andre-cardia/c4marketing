@@ -1,3 +1,4 @@
+import { ProjectDialog } from '../projects/ProjectDialog';
 import { CommercialFields } from './CommercialFields';
 import { businessDate, COMMERCIAL_EMAIL, emptyConditions, readConditions, highlightClause, type CommercialConditions, type PartyDetails } from '../../lib/commercialConditions';
 import { addressFields, formatContractAddress, parseContractAddress, STATES, type ContractAddress } from '../../lib/contractAddress';
@@ -202,13 +203,9 @@ export function ContractSigning({ proposal, staff = false, close }: {
     const client = info?.client;
     const showSetup = staff && ['new', 'approved'].includes(info?.state);
     return (
-        <div className='fixed inset-0 bg-slate-900/60 z-[130] p-3 flex items-center justify-center print:hidden'>
-            <div
-                role='dialog'
-                aria-modal='true'
-                aria-label='Assinatura eletrônica'
-                className='bg-white text-slate-800 p-5 sm:p-8 rounded-2xl w-full max-w-xl max-h-[92dvh] overflow-y-auto space-y-4 text-sm'
-            >
+        <ProjectDialog label="Assinatura eletrônica" close={() => { if (!busy) close(); }}
+            className="w-[calc(100%-2rem)] max-w-xl max-h-[92dvh] overflow-y-auto bg-white print:hidden">
+            <div className="text-slate-800 p-5 sm:p-8 space-y-4 text-sm">
                 <div className='flex items-center justify-between gap-4'>
                     <h2 className='text-xl font-bold'>Assinatura eletrônica</h2>
                     <button onClick={close} disabled={busy} className='font-bold underline'>Fechar</button>
@@ -311,7 +308,7 @@ export function ContractSigning({ proposal, staff = false, close }: {
                             recebeu, solicite a liberação à equipe comercial.
                         </p>
                         <label className='block'>
-                            Código de uso único<input
+                            Código de uso único<input data-initial-focus
                                 required
                                 value={code}
                                 onChange={(e) => setCode(e.target.value)}
@@ -319,6 +316,10 @@ export function ContractSigning({ proposal, staff = false, close }: {
                                 className={field}
                             />
                         </label>
+                        <a className="block text-blue-800 underline py-2"
+                            href={`mailto:${COMMERCIAL_EMAIL}?subject=${encodeURIComponent('Ajuda com o código de assinatura')}`}>
+                            Pedir ajuda por e-mail à equipe comercial
+                        </a>
                         <button disabled={busy || !code.trim()} className={primary}>Confirmar e-mail</button>
                     </form>
                 )}
@@ -502,7 +503,7 @@ export function ContractSigning({ proposal, staff = false, close }: {
                 {busy && <p role='status'>Processando…</p>}
                 {error && <p role='alert' className='text-red-800 p-3 bg-red-50 rounded-lg'>{error}</p>}
             </div>
-        </div>
+        </ProjectDialog>
     );
 }
 

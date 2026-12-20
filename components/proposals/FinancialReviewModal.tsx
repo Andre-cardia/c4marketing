@@ -91,6 +91,11 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     onClose,
     onSave,
 }) => {
+    const [previous, setPrevious] = useState<{
+        mode: FinancialReviewMode;
+        total: string;
+        installments: FinancialReviewInstallmentInput[];
+    } | null>(null);
     const [dirty, setDirty] = useState(false);
     const [mode, setMode] = useState<FinancialReviewMode>('no_non_recurring');
     const [installments, setInstallments] = useState<FinancialReviewInstallmentInput[]>([]);
@@ -101,6 +106,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     useLayoutEffect(() => {
         if (!isOpen || !acceptance) return;
 
+        setPrevious(null);
         setDirty(false);
         setMonthlyFeeInput(amountField(acceptance.monthlyFee));
         setNonRecurringTotalInput(amountField(acceptance.nonRecurringTotal));
@@ -137,26 +143,6 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     const reviewedMonthlyFee = useMemo(() => Number(monthlyFeeInput) || 0, [monthlyFeeInput]);
     const reviewedNonRecurringTotal = useMemo(() => Number(nonRecurringTotalInput) || 0, [nonRecurringTotalInput]);
 
-    useLayoutEffect(() => {
-        if (mode !== 'no_non_recurring' && reviewedNonRecurringTotal <= 0.01) {
-            setMode('no_non_recurring');
-            setInstallments([]);
-        }
-    }, [mode, reviewedNonRecurringTotal]);
-
-    useLayoutEffect(() => {
-        if (!acceptance || mode !== 'single_payment') return;
-
-        setInstallments((current) => {
-            const currentInstallment = current[0];
-            return [{
-                label: currentInstallment?.label || 'Pagamento único',
-                amount: toAmountInputValue(reviewedNonRecurringTotal),
-                expected_date: currentInstallment?.expected_date || '',
-            }];
-        });
-    }, [acceptance, mode, reviewedNonRecurringTotal]);
-
     const allocatedTotal = useMemo(() => (
         installments.reduce((sum, installment) => sum + (Number(installment.amount) || 0), 0)
     ), [installments]);
@@ -188,7 +174,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         }
 
         if (!hasNonRecurring) {
-            return 'Este contrato nao possui componente nao recorrente.';
+            return 'Para remover a cobrança pontual, escolha Somente mensalidade recorrente.';
         }
 
         if (mode === 'single_payment' && installments.length !== 1) {
@@ -223,20 +209,20 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     function close() {
         if (!isSaving && (!dirty || window.confirm('Descartar as alterações da revisão financeira?'))) onClose();
     }
+    const rememberSchedule = () => {
+        setPrevious({mode, total: nonRecurringTotalInput, installments});
+        setDirty(true);
+    };
     const applyMode = (nextMode: FinancialReviewMode) => {
+        if (nextMode === mode) return;
+        if (installments.length && !window.confirm(nextMode === 'no_non_recurring'
+            ? 'Remover o cronograma atual da revisão? O contrato só muda ao salvar.'
+            : 'Substituir as parcelas, descrições e datas atuais por um novo cronograma?')) return;
+        rememberSchedule();
         setMode(nextMode);
-
-        if (nextMode === 'no_non_recurring') {
-            setInstallments([]);
-            return;
-        }
-
-        if (nextMode === 'single_payment') {
-            setInstallments(buildDefaultSinglePayment(reviewedNonRecurringTotal));
-            return;
-        }
-
-        setInstallments(buildDefaultSplitInstallments(reviewedNonRecurringTotal));
+        setInstallments(nextMode === 'no_non_recurring' ? []
+            : nextMode === 'single_payment' ? buildDefaultSinglePayment(reviewedNonRecurringTotal)
+                : buildDefaultSplitInstallments(reviewedNonRecurringTotal));
     };
 
     const updateInstallment = (index: number, field: keyof FinancialReviewInstallmentInput, value: string) => {
@@ -248,6 +234,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     };
 
     const addInstallment = () => {
+        rememberSchedule();
         setInstallments((current) => [...current, { label: '', amount: '', expected_date: '' }]);
     };
 
@@ -256,6 +243,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
         const firstAmount = Number(firstInstallment?.amount) || 0;
         const remainingAmount = Math.max(0, reviewedNonRecurringTotal - firstAmount);
 
+        rememberSchedule();
         setMode('installments');
         setInstallments([
             {
@@ -272,6 +260,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
     };
 
     const removeInstallment = (index: number) => {
+        rememberSchedule();
         setInstallments((current) => current.filter((_, currentIndex) => currentIndex !== index));
     };
 
@@ -306,9 +295,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} onChange={()=>setDirty(true)} onClick={e=>{
-                    if ((e.target as HTMLElement).closest('button[type="button"]:not([data-cancel])')) setDirty(true);
-                }}>
+                <form onSubmit={handleSubmit} onChange={()=>setDirty(true)}>
                     <fieldset disabled={isSaving} className="p-6 space-y-6 min-w-0">
                     <div className="grid gap-4 md:grid-cols-3">
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4">
@@ -394,7 +381,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                     <div className="grid gap-3 md:grid-cols-3">
                         <button
                             type="button"
-                            onClick={() => applyMode('no_non_recurring')}
+                            aria-pressed={mode === 'no_non_recurring'} onClick={() => applyMode('no_non_recurring')}
                             className={`rounded-c4 border px-4 py-4 text-left transition-all ${mode === 'no_non_recurring'
                                 ? 'border-brand-coral bg-red-50 dark:bg-red-950/20 shadow-sm'
                                 : 'border-neutral-200 dark:border-neutral-800 hover:border-brand-coral/50'
@@ -402,13 +389,13 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         >
                             <span className="block text-sm font-bold text-neutral-900 dark:text-white">Somente mensalidade recorrente</span>
                             <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-300">
-                                Use quando nao houver valor pontual ou quando o setup detectado estiver incorreto.
+                                Use quando não houver valor pontual ou quando o setup detectado estiver incorreto.
                             </span>
                         </button>
 
                         <button
                             type="button"
-                            onClick={() => applyMode('single_payment')}
+                            aria-pressed={mode === 'single_payment'} onClick={() => applyMode('single_payment')}
                             disabled={disableRecurringModes}
                             className={`rounded-c4 border px-4 py-4 text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${mode === 'single_payment'
                                 ? 'border-brand-coral bg-red-50 dark:bg-red-950/20 shadow-sm'
@@ -423,7 +410,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
 
                         <button
                             type="button"
-                            onClick={() => applyMode('installments')}
+                            aria-pressed={mode === 'installments'} onClick={() => applyMode('installments')}
                             disabled={disableRecurringModes}
                             className={`rounded-c4 border px-4 py-4 text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${mode === 'installments'
                                 ? 'border-brand-coral bg-red-50 dark:bg-red-950/20 shadow-sm'
@@ -437,9 +424,19 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                         </button>
                     </div>
 
+                    {previous && <div className="flex flex-wrap gap-3 items-center text-sm">
+                        <span role="status">Cronograma alterado nesta revisão.</span>
+                        <button type="button" className="min-h-11 underline font-semibold" onClick={() => {
+                            setMode(previous.mode);
+                            setNonRecurringTotalInput(previous.total);
+                            setInstallments(previous.installments);
+                            setPrevious(null);
+                        }}>Desfazer alteração do cronograma</button>
+                    </div>}
+
                     {disableRecurringModes && (
                         <div className="rounded-c4 border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-3 text-xs text-neutral-600 dark:text-neutral-300">
-                            Informe um valor pontual maior que zero para liberar pagamento unico ou parcelado.
+                            Informe um valor pontual maior que zero para liberar pagamento único ou parcelado.
                         </div>
                     )}
 
@@ -515,7 +512,7 @@ const FinancialReviewModal: React.FC<FinancialReviewModalProps> = ({
                                 {mode === 'single_payment' && singlePaymentAmount > 0.01 && singlePaymentRemaining > 0.01 && (
                                     <div className="flex flex-col gap-3 rounded-xl border border-amber-300/40 bg-amber-50/70 p-3 text-sm dark:border-amber-900/60 dark:bg-amber-950/20">
                                         <p className="text-amber-800 dark:text-amber-200">
-                                            Ainda faltam {formatCurrency(singlePaymentRemaining)} para fechar o total. Se o cliente vai pagar em mais de uma vez, transforme este lancamento em parcelas.
+                                            Ainda faltam {formatCurrency(singlePaymentRemaining)} para fechar o total. Se o cliente vai pagar em mais de uma vez, transforme este lançamento em parcelas.
                                         </p>
                                         <button
                                             type="button"

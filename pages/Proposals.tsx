@@ -138,6 +138,7 @@ const ProposalList = ({ contracts }: { contracts: boolean }) => {
     };
     const returnPeriod = new URLSearchParams({ year: params.get('year') || '', compare: params.get('compare') || '' });
     if (month) returnPeriod.set('month', month);
+    if (month && reason) returnPeriod.set('issue', reason);
     const navigate = useNavigate();
     const { userRole } = useUserRole();
     const canCreate = canAccess(userRole, '/proposals/new');

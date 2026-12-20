@@ -1,3 +1,4 @@
+import FormConflict from './FormConflict';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { CheckCircle } from 'lucide-react';
@@ -152,30 +153,18 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
         }
     }
 
-    function resume(latest: FormSnapshot, keepChanges: boolean) {
-        // Conservar campos alterados em outra sessão quando o usuário não os editou aqui.
-        const merged = { ...latest.answers };
-        if (keepChanges) {
-            for (const [key, value] of Object.entries(answers)) {
-                if (JSON.stringify(value) !== JSON.stringify(base.answers[key])) merged[key] = value;
-            }
-        }
-        setBase(latest);
-        setAnswers(keepChanges ? visible(merged) : latest.answers);
-        setRemote(undefined);
-    }
-
+    const backLink = <Link className="block py-3 font-semibold text-blue-800 underline" to={userRole === 'cliente'
+            ? `/client?delivery=${route.id}`
+            : `/projects/${base.acceptance_id}/${route.form.split('-')[0]}?delivery=${route.id}`}>
+            {userRole === 'cliente' ? 'Voltar ao portal' : 'Voltar à entrega'}
+        </Link>;
     if (receipt) return <Message>
         <CheckCircle size={42} className="mx-auto text-green-600" />
         <h1 className="text-2xl font-bold">Respostas salvas</h1>
         <p>{base.status === 'completed' ? 'Formulário validado.' : 'Aguardando validação da equipe C4.'}</p>
         <p className="break-all text-sm">Projeto {route.id} · Versão {receipt.version}</p>
         <p>{new Date(receipt.saved_at).toLocaleString('pt-BR')}</p>
-        <Link className="block font-semibold text-blue-800 underline" to={userRole === 'cliente'
-            ? `/client?delivery=${route.id}`
-            : `/projects/${base.acceptance_id}/${route.form.split('-')[0]}?delivery=${route.id}`}>
-            {userRole === 'cliente' ? 'Voltar ao portal' : 'Voltar à entrega'}
-        </Link>
+        {backLink}
         <button className="underline" onClick={() => setReceipt(undefined)}>Revisar respostas</button>
     </Message>;
 
@@ -186,17 +175,12 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
                 Conferir versão gravada
             </button>
         </div>}
-        {remote && <div role="status" className="mt-5 rounded-xl p-4 space-y-2 bg-blue-50 text-blue-900">
-            <p>Versão gravada {remote.version} · {canEdit(remote)
-                ? 'Ao retomar, seus campos editados terão preferência. Revise antes de enviar novamente.'
-                : 'Formulário validado. Você pode consultar e copiar o rascunho antes de descartá-lo.'}</p>
-            {canEdit(remote) && <button type="button" className="underline block" onClick={() => resume(remote, true)}>
-                Retomar meu rascunho
-            </button>}
-            <button type="button" className="underline block" onClick={() => resume(remote, false)}>
-                Descartar rascunho e abrir versão gravada
-            </button>
-        </div>}
+        {remote && <FormConflict base={base.answers} local={answers} remote={remote}
+            editable={canEdit(remote)} resume={merged => {
+                setBase(remote);
+                setAnswers(visible(merged));
+                setRemote(undefined);
+            }} />}
     </>;
 
     return <main className="min-h-screen bg-slate-50 text-slate-800 py-10 px-4 sm:px-6">
@@ -205,6 +189,7 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
                 <img src="/logo.png" alt="C4" className="h-10 mx-auto mb-5" />
                 {base.company && <p className="font-semibold">{base.company}</p>}
                 <p className="text-sm text-slate-600">Contrato {base.acceptance_id} · Versão {base.version}</p>
+                {locked && backLink}
                 {locked && <p role="status" className="mt-3 rounded-xl bg-green-50 p-4 text-green-800">
                     {base.status === 'completed' ? 'Formulário validado' : 'Formulário bloqueado'} · Somente consulta
                 </p>}
@@ -216,6 +201,7 @@ function Editor({ initial, draft, route, manager }: Target & { initial: FormSnap
             <Screen answers={answers} locked={locked || !!remote} saving={busy} notice={notice}
                 change={(key, value) => setAnswers(prev => visible({ ...prev, [key]: value }))}
                 submit={() => request('save')} />
+            {locked && backLink}
         </div>
     </main>;
 }
